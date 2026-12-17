@@ -3,7 +3,7 @@ name: Emulator walk-through
 # Runs the app on an Android emulator and stores pictures of each screen on the "screens" branch.
 on:
   push:
-    branches: [ uitest ]
+    branches: [ maptest ]
   workflow_dispatch:
 
 permissions:
@@ -12,7 +12,14 @@ permissions:
 jobs:
   walk:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: gl138, dep: "android-sdk-opengl:13.8.0" }
+          - { id: vk138, dep: "android-sdk:13.8.0" }
+          - { id: gl116, dep: "android-sdk:11.6.1" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -30,7 +37,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build
-        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease -q
+        run: |
+          sed -i "s/android-sdk-opengl:13.8.0/${{ matrix.dep }}/" app/build.gradle.kts
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest -q
       - name: Walk through the app
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -42,11 +51,11 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash tools/walk.sh
+          script: bash tools/maps.sh
       - name: Store pictures
         if: always()
         run: |
           cd out || exit 0
-          git init -q && git checkout -q -b screens && git add -A
+          git init -q && git checkout -q -b map-${{ matrix.id }} && git add -A
           git -c user.name="Houtenhuiz Development Studio" -c user.email="info@houtenhuiz.co.za" commit -qm "Emulator pictures"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screens
