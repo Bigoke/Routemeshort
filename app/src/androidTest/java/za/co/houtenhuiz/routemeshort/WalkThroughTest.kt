@@ -66,7 +66,7 @@ class WalkThroughTest {
         until { seen("Found ") }; shot("paste")
         rule.onNodeWithText("Add 3 stops").performClick(); until { seen("4 stops") }
         println("PASTED " + vm.store.trips.value.single().stops.joinToString(" / ") { "${it.name} (${it.address}) approx=${it.approx} ${it.phone}" })
-        repeat(3) { rule.onNodeWithText("Undo").performClick() }; until { seen("1 stop") }
+        shot("pasted"); for (k in 3 downTo 1) { rule.onNodeWithText("Undo").performClick(); until { vm.store.trips.value.single().stops.size == k } }
         val id = vm.store.trips.value.single().id
         rule.runOnUiThread {
             val places = listOf("Universitas Hospital" to LatLng(-29.1186, 26.1845), "Preller Square" to LatLng(-29.1391, 26.1930), "Bram Fischer Airport" to LatLng(-29.0964, 26.2980), "Northridge Mall" to LatLng(-29.0717, 26.2148), "Free State Stadium" to LatLng(-29.1172, 26.2087), "Langenhoven Park" to LatLng(-29.0869, 26.1590))
