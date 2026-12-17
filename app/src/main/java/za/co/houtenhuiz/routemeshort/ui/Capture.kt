@@ -36,6 +36,7 @@ import za.co.houtenhuiz.routemeshort.core.Parcel
 import za.co.houtenhuiz.routemeshort.core.Stop
 import java.io.File
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 /** Full-screen signing area. Saves a black-on-white picture and the signer's name. */
 @Composable
 fun SignDialog(vm: AppViewModel, name: String, onDismiss: () -> Unit, onSigned: (String, String) -> Unit) {

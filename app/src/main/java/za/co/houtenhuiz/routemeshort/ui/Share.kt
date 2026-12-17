@@ -87,7 +87,8 @@ object Share {
 
     fun buildLogbook(c: Context, year: Int, drives: List<Drive>, o: Odometer, vehicle: String, reg: String): File = Sheet(c).run {
         val s = Logbook.summary(drives, o); val cols = listOf(m to 58f, m + 62 to 132f, m + 198 to 132f, m + 334 to 130f)
-        fun d(x: LocalDate) = date(x.toEpochDay()); fun km(v: Double?) = v?.let { "%,.1f km".format(Locale.US, it) } ?: tr("not filled in")
+        fun d(x: LocalDate) = date(x.toEpochDay())
+        fun km(v: Double?) = v?.let { "%,.1f km".format(Locale.US, it) } ?: tr("not filled in")
         fun heads() { listOf("Date", "From", "To", "Reason").forEachIndexed { i, t -> text(tr(t), cols[i].first, bold, cols[i].second) }; val t = "km"; k.drawText(t, w - m - bold.measureText(t), y, bold); y += 8; line(); y += 15 }
         next(); text(tr("Travel logbook, tax year {0}", year), m, head, w - 2 * m); y += 20
         text("${d(Logbook.first(year))} - ${d(Logbook.last(year))}   ${listOf(vehicle, reg).filter { it.isNotBlank() }.joinToString(", ")}", m, body, w - 2 * m); y += 24

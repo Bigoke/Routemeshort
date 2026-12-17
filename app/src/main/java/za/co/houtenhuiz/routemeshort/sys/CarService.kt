@@ -5,9 +5,11 @@ import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import androidx.car.app.*
 import androidx.car.app.model.*
+import androidx.car.app.model.Row
 import androidx.car.app.navigation.NavigationManager
 import androidx.car.app.navigation.NavigationManagerCallback
 import androidx.car.app.navigation.model.*
+import androidx.car.app.navigation.model.Step
 import androidx.car.app.validation.HostValidator
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner

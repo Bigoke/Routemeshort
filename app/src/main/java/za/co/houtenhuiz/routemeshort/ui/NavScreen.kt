@@ -93,7 +93,7 @@ private fun Drive(st: NavState, street: Boolean, onOpen: () -> Unit) {
             detectVerticalDragGestures(onDragStart = { sum = 0f }) { _, d -> sum += d; if (sum < -120) { sum = 0f; onOpen() } }
         }.clickable(source, null, onClickLabel = tr("Show map and options")) { onOpen() }.safeDrawingPadding().padding(24.dp, 14.dp),
     ) {
-        val wide = maxWidth > maxHeight
+        val wide = maxWidth > maxHeight; val half = maxWidth * 0.5f
         val arrow = if (wide) maxHeight * 0.62f else minOf(maxWidth * 0.74f, maxHeight * 0.4f)
         val words = when { p == null && st.offline -> "No signal"; p == null -> "Finding route"; p.offRoute -> "New route"; else -> null }
         val figure = @Composable {
@@ -106,7 +106,7 @@ private fun Drive(st: NavState, street: Boolean, onOpen: () -> Unit) {
             AnimatedContent((p?.turn ?: Turn.STRAIGHT) to (p?.exit ?: 0), transitionSpec = { (fadeIn(tween(220)) + scaleIn(tween(220), 0.85f)) togetherWith fadeOut(tween(90)) }, label = "arrow") { (t, e) -> TurnArrow(t, e, if (p == null) Color(0xFF5A5A5A) else Color.White, Modifier.size(arrow)) }
         }
         if (street && p != null && p.road.isNotBlank()) Raw(p.road, Modifier.align(Alignment.TopCenter), color = Soft, fontSize = 20.sp, lineHeight = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (wide) Row(Modifier.fillMaxSize().padding(bottom = 36.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) { pic(); Box(Modifier.widthIn(max = maxWidth * 0.5f)) { figure() } }
+        if (wide) Row(Modifier.fillMaxSize().padding(bottom = 36.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) { pic(); Box(Modifier.widthIn(max = half)) { figure() } }
         else Column(Modifier.fillMaxSize().padding(bottom = 60.dp, top = 26.dp), Arrangement.Center, Alignment.CenterHorizontally) { pic(); Spacer(Modifier.height(16.dp)); figure() }
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             (st.late ?: st.weather)?.let { Raw(it, color = Amber, fontSize = 18.sp, lineHeight = 24.sp, textAlign = TextAlign.Center, maxLines = 2) }

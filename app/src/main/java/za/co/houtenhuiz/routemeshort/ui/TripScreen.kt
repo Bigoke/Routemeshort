@@ -104,12 +104,12 @@ fun TripScreen(vm: AppViewModel, id: String) {
     val sheetState = rememberBottomSheetScaffoldState()
     Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f)) {
-            val peek = maxHeight * 0.58f; val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val full = maxHeight; val peek = full * 0.58f; val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             BottomSheetScaffold(
                 scaffoldState = sheetState, sheetPeekHeight = peek, sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), sheetContainerColor = c.surfaceContainer, sheetShadowElevation = 14.dp,
                 sheetDragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(38.dp, 5.dp).background(c.outlineVariant, CircleShape)) }, containerColor = c.surface,
                 sheetContent = {
-                    Column(Modifier.heightIn(max = maxHeight - bar - 8.dp)) {
+                    Column(Modifier.heightIn(max = full - bar - 8.dp)) {
                         Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { menu = false; rename = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Raw(trip.name, Modifier.weight(1f, false), style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
