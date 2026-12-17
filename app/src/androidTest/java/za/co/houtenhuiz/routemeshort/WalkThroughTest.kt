@@ -1,0 +1,138 @@
+package za.co.houtenhuiz.routemeshort
+
+import android.Manifest
+import android.location.Location
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.tasks.Tasks
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import za.co.houtenhuiz.routemeshort.core.*
+import za.co.houtenhuiz.routemeshort.data.Hit
+import za.co.houtenhuiz.routemeshort.data.ThemeMode
+import za.co.houtenhuiz.routemeshort.nav.NavSession
+import za.co.houtenhuiz.routemeshort.ui.Share
+import java.time.LocalDate
+
+/** Uses the app like a person would: search, optimise, drive, arrive. Saves a picture of every screen. */
+@RunWith(AndroidJUnit4::class)
+class WalkThroughTest {
+    @get:Rule(order = 0) val permit: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS)
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    private val ins = InstrumentationRegistry.getInstrumentation()
+    private var n = 0
+
+    private fun sh(cmd: String): String = ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(cmd)).use { it.readBytes().decodeToString() }
+    private fun shot(name: String, wait: Long = 1200) { Thread.sleep(wait); sh("screencap -p /data/local/tmp/shots/%02d-$name.png".format(++n)) }
+    private fun until(ms: Long = 40_000, f: () -> Boolean) = rule.waitUntil(ms) { f() }
+    private fun seen(t: String) = rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    private val fused by lazy { LocationServices.getFusedLocationProviderClient(ins.targetContext) }
+    private fun at(p: LatLng, speed: Float = 13f) {
+        val l = Location("gps").apply { latitude = p.lat; longitude = p.lng; accuracy = 5f; this.speed = speed; bearing = 0f; time = System.currentTimeMillis(); elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos() }
+        Tasks.await(fused.setMockLocation(l))
+    }
+
+    @Test fun planAndDrive() {
+        sh("mkdir -p /data/local/tmp/shots")
+        sh("appops set ${ins.targetContext.packageName} android:mock_location allow")
+        Tasks.await(fused.setMockMode(true))
+        val home = LatLng(-29.1170, 26.2230); at(home, 0f)
+        val vm = rule.activity.vm
+        rule.runOnUiThread { vm.locate() }
+        shot("home", 3000)
+
+        rule.onNodeWithText("Add stops").performClick()
+        until { seen("Paste a list") }; shot("add")
+        rule.onNodeWithTag("search").performTextInput("Loch Logan")
+        until { seen("Loch Logan Waterfront") }; shot("search")
+        rule.onAllNodesWithText("Loch Logan Waterfront", substring = true)[0].performClick()
+        until { seen("1 stop") }; shot("added")
+
+        val id = vm.store.trips.value.single().id
+        rule.runOnUiThread {
+            val places = listOf("Universitas Hospital" to LatLng(-29.1186, 26.1845), "Preller Square" to LatLng(-29.1391, 26.1930), "Bram Fischer Airport" to LatLng(-29.0964, 26.2980), "Northridge Mall" to LatLng(-29.0717, 26.2148), "Free State Stadium" to LatLng(-29.1172, 26.2087), "Langenhoven Park" to LatLng(-29.0869, 26.1590))
+            places.forEachIndexed { i, (name, p) -> vm.pick(id, Purpose.STOP, Hit(name, "Bloemfontein", p, approx = i == 5)) }
+            vm.editTrip(id) { it.copy(start = Place(name = "Office", pos = home), endMode = EndMode.RETURN, departMin = 480, date = LocalDate.now().toEpochDay()) }
+            val s = vm.store.trip(id)!!.stops.first { it.name == "Preller Square" }
+            vm.saveStop(id, s.copy(from = 540, to = 600, contact = "Reception", phone = "051 000 0000", note = "Use the back gate", remind = true, custom = listOf(CustomField("Order number", "1042"))))
+            vm.back()
+        }
+        until { seen("Optimise") }; shot("unplanned", 5000)
+        rule.onNodeWithText("Optimise").performClick()
+        until(90_000) { vm.busy == null && id in vm.store.trips.value.filter { it.optimised.isNotEmpty() }.map { it.id } }
+        assertNull(vm.message)
+        shot("planned", 5000)
+        val trip = vm.store.trip(id)!!
+        val plan = vm.timeline(trip, trip.date)
+        println("PLAN " + plan.rows.joinToString { "${Fmt.clock(it.arrive)} ${it.stop.name}" } + " km=${Fmt.km(plan.totalMeters)} est=${plan.estimated}")
+        assertFalse(plan.estimated); assertEquals(7, plan.rows.size)
+        assertEquals(0.0, plan.rows.sumOf { it.late }, 1.0)
+        val pdf = Share.buildPdf(ins.targetContext, trip, trip.date, plan)
+        sh("rm -f /data/local/tmp/shots/sheet.pdf"); pdfToShell(pdf.readBytes())
+
+        rule.runOnUiThread { vm.open(Screen.StopView(id, trip.stops.first { it.name == "Preller Square" }.id)) }
+        shot("stop"); rule.runOnUiThread { vm.back() }
+        rule.onNodeWithContentDescription("Route settings").performClick(); shot("setup", 2000)
+        sh("input keyevent 4"); Thread.sleep(800)
+        rule.runOnUiThread { while (vm.stack.size > 1) vm.back(); vm.open(Screen.SettingsView) }
+        shot("settings", 2000)
+        rule.runOnUiThread { vm.back(); vm.open(Screen.About) }; shot("about")
+        rule.runOnUiThread { vm.back(); vm.store.editSettings { it.copy(theme = ThemeMode.DARK) }; vm.open(Screen.TripView(id)) }; shot("dark", 6000)
+        rule.runOnUiThread { vm.back(); vm.open(Screen.Pin(id, null, Purpose.STOP, home)) }; shot("pin", 5000)
+        rule.runOnUiThread { vm.back(); vm.open(Screen.TripView(id)) }
+
+        // Drive the first leg
+        rule.onNodeWithText("Start").performClick()
+        until { NavSession.state.value != null }
+        at(home, 0f); shot("nav-start", 500)
+        until { at(home, 5f); Thread.sleep(700); NavSession.state.value?.progress != null }
+        val leg = NavSession.state.value!!.leg!!
+        println("LEG " + leg.steps.joinToString { "${it.turn} ${it.street} ${it.meters.toInt()}" })
+        val path = ArrayList<LatLng>()
+        for (i in 1 until leg.points.size) { val a = leg.points[i - 1]; val b = leg.points[i]; val k = (Geo.distance(a, b) / 30).toInt() + 1; for (j in 0 until k) path += LatLng(a.lat + (b.lat - a.lat) * j / k, a.lng + (b.lng - a.lng) * j / k) }
+        path += leg.points.last()
+        val shown = HashSet<Turn>()
+        for (p in path) {
+            at(p); Thread.sleep(850)
+            val st = NavSession.state.value ?: break
+            if (st.arrived) break
+            assertFalse("off route", st.progress!!.offRoute)
+            if (st.progress.toTurn in 30.0..400.0 && shown.add(st.progress.turn)) shot("nav-" + st.progress.turn.name.lowercase(), 200)
+            if (shown.size == 2 && n < 100) { n += 100; rule.onNodeWithContentDescription(st.progress.turn.name.lowercase().replace('_', ' '), substring = true).performClick(); shot("nav-panel", 3500); rule.onNodeWithText("Back to the arrow").performClick() }
+        }
+        until { NavSession.state.value?.arrived == true }
+        shot("arrived")
+        rule.onNodeWithText("Done, next stop").performClick()
+        until { NavSession.state.value?.number == 2 && NavSession.state.value?.progress != null }
+        shot("next")
+        val log = vm.store.log.value.single()
+        println("LOG ${log.from} -> ${log.to} ${log.meters} of ${leg.meters}")
+        assertEquals(leg.meters, log.meters, leg.meters * 0.08 + 60)
+        // Leave the road: a new route must follow
+        val here = path.last(); val away = LatLng(here.lat + 0.006, here.lng + 0.006); val before = NavSession.state.value!!.leg
+        for (i in 0..14) { at(away); Thread.sleep(900) }
+        until { NavSession.state.value!!.leg !== before }
+        println("REROUTED ok")
+        rule.runOnUiThread { NavSession.stop() }
+        shot("underway", 2500)
+        rule.runOnUiThread { vm.back(); vm.open(Screen.LogView) }; shot("log")
+        // Backup and restore
+        val b = vm.store.backup(); rule.runOnUiThread { vm.store.removeTrip(id); assertEquals(1, vm.store.restore(b)) }
+        assertEquals(7, vm.store.trip(id)!!.stops.size)
+        Tasks.await(fused.setMockMode(false))
+    }
+
+    private fun pdfToShell(bytes: ByteArray) {
+        val (_, input) = ins.uiAutomation.executeShellCommandRw("dd of=/data/local/tmp/shots/sheet.pdf").let { it[0] to it[1] }
+        ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write(bytes) }; Thread.sleep(500)
+    }
+}

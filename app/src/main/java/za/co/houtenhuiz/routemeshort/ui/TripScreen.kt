@@ -110,7 +110,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
                     Column(Modifier.weight(1f)) { Text(vm.busyText, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(8.dp)); LinearProgressIndicator({ vm.busy ?: 0f }, Modifier.fillMaxWidth()) }
                     TextButton({ vm.cancelWork() }) { Text("Cancel") }
                 } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton({ vm.open(Screen.Add(id, Target.STOP)) }, Modifier.weight(1f).height(52.dp)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Add stops") }
+                    OutlinedButton({ vm.open(Screen.Add(id, Purpose.STOP)) }, Modifier.weight(1f).height(52.dp)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Add stops") }
                     if (open.isNotEmpty()) {
                         if (ready) Button({ go() }, Modifier.weight(1f).height(52.dp)) { Icon(Icons.Rounded.Navigation, null); Spacer(Modifier.width(8.dp)); Text(if (underway) "Continue" else "Start") }
                         else Button({ vm.optimise(id, day) }, Modifier.weight(1f).height(52.dp)) { Icon(Icons.Rounded.Route, null); Spacer(Modifier.width(8.dp)); Text("Optimise") }
@@ -246,14 +246,14 @@ private fun SetupSheet(vm: AppViewModel, trip: Trip, onClose: () -> Unit) {
             Choice(listOf(TravelMode.DRIVE to "Driving", TravelMode.WALK to "Walking"), trip.mode) { m -> if (m != trip.mode) edit(true) { it.copy(mode = m) } }
             Line(Icons.Rounded.CalendarMonth, "Date", dateLong(trip.date), onClick = { ask = "date" })
             Line(Icons.Rounded.Schedule, "Leave at", Fmt.clockMin(trip.departMin), onClick = { ask = "depart" })
-            Line(Icons.Rounded.TripOrigin, "Start", trip.start?.name ?: "My location when I optimise", onClick = { onClose(); vm.open(Screen.Add(trip.id, Target.START)) }) {
+            Line(Icons.Rounded.TripOrigin, "Start", trip.start?.name ?: "My location when I optimise", onClick = { onClose(); vm.open(Screen.Add(trip.id, Purpose.START)) }) {
                 if (trip.start != null) IconButton({ edit(true) { it.copy(start = null) } }) { Icon(Icons.Rounded.MyLocation, "Use my location") }
             }
             Label("Finish")
             Choice(listOf(EndMode.LAST_STOP to "Last stop", EndMode.RETURN to "Start point", EndMode.PLACE to "Other"), trip.endMode) { m ->
-                if (m == EndMode.PLACE && trip.end == null) { onClose(); vm.open(Screen.Add(trip.id, Target.END)) } else edit(true) { it.copy(endMode = m) }
+                if (m == EndMode.PLACE && trip.end == null) { onClose(); vm.open(Screen.Add(trip.id, Purpose.END)) } else edit(true) { it.copy(endMode = m) }
             }
-            if (trip.endMode == EndMode.PLACE) Line(Icons.Rounded.SportsScore, trip.end?.name ?: "Choose a place", trip.end?.address, onClick = { onClose(); vm.open(Screen.Add(trip.id, Target.END)) })
+            if (trip.endMode == EndMode.PLACE) Line(Icons.Rounded.SportsScore, trip.end?.name ?: "Choose a place", trip.end?.address, onClick = { onClose(); vm.open(Screen.Add(trip.id, Purpose.END)) })
             Line(Icons.Rounded.HourglassBottom, "Finish before", trip.finishBy?.let { Fmt.clockMin(it) + ", optional stops are left out if needed" } ?: "No limit", onClick = { ask = "finish" })
             Spacer(Modifier.height(20.dp))
         }

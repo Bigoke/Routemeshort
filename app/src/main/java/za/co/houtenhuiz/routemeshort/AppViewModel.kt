@@ -18,15 +18,15 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
-enum class Target { STOP, START, END, HOME }
+enum class Purpose { STOP, START, END, HOME }
 
 sealed interface Screen {
     data object Home : Screen
     data class TripView(val id: String) : Screen
-    data class Add(val tripId: String?, val target: Target, val query: String = "") : Screen
+    data class Add(val tripId: String?, val target: Purpose, val query: String = "") : Screen
     data class StopView(val tripId: String, val stopId: String) : Screen
     /** Move a pin. stopId null = pick a new spot for the target. */
-    data class Pin(val tripId: String?, val stopId: String?, val target: Target, val at: LatLng?) : Screen
+    data class Pin(val tripId: String?, val stopId: String?, val target: Purpose, val at: LatLng?) : Screen
     data object SettingsView : Screen
     data object LogView : Screen
     data object PlacesView : Screen
@@ -70,7 +70,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return t
     }
 
-    fun createTrip() { val t = newTrip(); open(Screen.TripView(t.id)); open(Screen.Add(t.id, Target.STOP)) }
+    fun createTrip() { val t = newTrip(); open(Screen.TripView(t.id)); open(Screen.Add(t.id, Purpose.STOP)) }
 
     fun duplicate(t: Trip) {
         val stops = t.stops.map { s -> s.copy(id = newId(), date = null, arrivedAt = null, departedAt = null, skipped = false, leftOut = false, drivenMeters = 0.0) }
@@ -96,13 +96,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- stops
 
-    fun pick(tripId: String?, target: Target, h: Hit, name: String = "", phone: String = "") {
+    fun pick(tripId: String?, target: Purpose, h: Hit, name: String = "", phone: String = "") {
         val place = h.saved ?: Place(name = h.name, address = h.address, pos = h.pos)
         when (target) {
-            Target.HOME -> store.editSettings { it.copy(home = place.copy(id = newId())) }
-            Target.START -> editTrip(tripId!!) { it.copy(start = place) }
-            Target.END -> editTrip(tripId!!) { it.copy(end = place, endMode = EndMode.PLACE) }
-            Target.STOP -> {
+            Purpose.HOME -> store.editSettings { it.copy(home = place.copy(id = newId())) }
+            Purpose.START -> editTrip(tripId!!) { it.copy(start = place) }
+            Purpose.END -> editTrip(tripId!!) { it.copy(end = place, endMode = EndMode.PLACE) }
+            Purpose.STOP -> {
                 val s = Stop(
                     name = name.ifBlank { h.name },
                     address = if (name.isBlank()) h.address else listOf(h.name, h.address).filter { it.isNotBlank() }.joinToString(", "),
@@ -115,7 +115,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun dropPin(tripId: String, p: LatLng) = viewModelScope.launch { pick(tripId, Target.STOP, geocoding.named(p)) }
+    fun dropPin(tripId: String, p: LatLng) = viewModelScope.launch { pick(tripId, Purpose.STOP, geocoding.named(p)) }
 
     fun saveStop(tripId: String, s: Stop) {
         val old = store.trip(tripId)?.stops?.firstOrNull { it.id == s.id } ?: return
@@ -277,7 +277,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Pasted(l, try { geocoding.search(l.address, here).firstOrNull() } catch (e: CancellationException) { throw e } catch (e: Exception) { null })
     }
 
-    fun addAll(tripId: String, l: List<Pasted>) = l.forEach { p -> p.hit?.let { pick(tripId, Target.STOP, it, p.line.name, p.line.phone) } }
+    fun addAll(tripId: String, l: List<Pasted>) = l.forEach { p -> p.hit?.let { pick(tripId, Purpose.STOP, it, p.line.name, p.line.phone) } }
 
     /** Text or a link shared from another app, such as Google Maps. */
     fun incoming(text: String) {
@@ -286,7 +286,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val id = current ?: store.trips.value.filter { it.date >= LocalDate.now().toEpochDay() && it.startedAt.isEmpty() }.maxByOrNull { it.date }?.id ?: newTrip().id
         while (stack.size > 1 && screen !is Screen.TripView) back()
         if (screen !is Screen.TripView) open(Screen.TripView(id))
-        open(Screen.Add(id, Target.STOP, q))
+        open(Screen.Add(id, Purpose.STOP, q))
     }
 
     fun pinDone(s: Screen.Pin, p: LatLng) {
@@ -295,7 +295,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             store.trip(s.tripId!!)?.stops?.firstOrNull { it.id == s.stopId }?.let { saveStop(s.tripId, it.copy(pos = p, approx = false)) }
             return
         }
-        viewModelScope.launch { pick(s.tripId, s.target, geocoding.named(p)); if (s.target != Target.STOP && screen is Screen.Add) back() }
+        viewModelScope.launch { pick(s.tripId, s.target, geocoding.named(p)); if (s.target != Purpose.STOP && screen is Screen.Add) back() }
     }
 
     suspend fun savePhoto(uri: Uri): String? = withContext(Dispatchers.IO) {

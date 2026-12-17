@@ -46,7 +46,7 @@ fun AddScreen(vm: AppViewModel, s: Screen.Add) {
     var state by remember { mutableStateOf("") }
     var retry by remember { mutableIntStateOf(0) }
     var paste by remember { mutableStateOf(false) }
-    val many = s.target == Target.STOP
+    val many = s.target == Purpose.STOP
     val focus = remember { FocusRequester() }; val keys = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { delay(150); if (s.query.isBlank()) runCatching { focus.requestFocus() } }
     LaunchedEffect(q, retry) {
@@ -69,7 +69,7 @@ fun AddScreen(vm: AppViewModel, s: Screen.Add) {
             }
         }
     }
-    val title = when (s.target) { Target.STOP -> "Add stops"; Target.START -> "Start point"; Target.END -> "End point"; Target.HOME -> "Usual start point" }
+    val title = when (s.target) { Purpose.STOP -> "Add stops"; Purpose.START -> "Start point"; Purpose.END -> "End point"; Purpose.HOME -> "Usual start point" }
     Page(title, { vm.back() }, bottom = {
         if (many && added.isNotEmpty()) Surface(color = c.surfaceContainerLow, shadowElevation = 6.dp) {
             Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(20.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {

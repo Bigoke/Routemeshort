@@ -64,7 +64,7 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
         Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             Edit("Name", s.name, KeyboardCapitalization.Words) { v -> if (v.isNotBlank()) set { it.copy(name = v) } }
             Line(Icons.Rounded.Place, s.address.ifBlank { "%.5f, %.5f".format(Locale.US, s.pos.lat, s.pos.lng) }, if (s.approx) "Only the street was found. Tap to place the pin." else "Tap to move the pin", tint = if (s.approx) c.tertiary else c.primary,
-                onClick = { vm.open(Screen.Pin(trip.id, s.id, Target.STOP, s.pos)) })
+                onClick = { vm.open(Screen.Pin(trip.id, s.id, Purpose.STOP, s.pos)) })
             row?.let { r ->
                 Row(Modifier.padding(20.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     Column { Text(Fmt.clock(r.arrive), style = TimeStyle); Text(if (s.arrivedAt != null) "arrived" else "arrive", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) }

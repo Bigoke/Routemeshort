@@ -46,7 +46,7 @@ fun SettingsScreen(vm: AppViewModel) {
     Page("Settings", { vm.back() }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             Label("Planning")
-            Line(Icons.Rounded.Home, "Usual start point", s.home?.let { listOf(it.name, it.address).filter { x -> x.isNotBlank() }.joinToString(", ") } ?: "Not set", onClick = { vm.open(Screen.Add(null, Target.HOME)) }) {
+            Line(Icons.Rounded.Home, "Usual start point", s.home?.let { listOf(it.name, it.address).filter { x -> x.isNotBlank() }.joinToString(", ") } ?: "Not set", onClick = { vm.open(Screen.Add(null, Purpose.HOME)) }) {
                 if (s.home != null) IconButton({ set { it.copy(home = null) } }) { Icon(Icons.Rounded.Close, "Remove") }
             }
             Line(Icons.Rounded.HourglassBottom, "Visit time for new stops") { Stepper(s.defaultVisit, 5, 0..240, { "$it min" }) { v -> set { it.copy(defaultVisit = v) } } }

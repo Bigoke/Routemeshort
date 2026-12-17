@@ -49,7 +49,7 @@ jobs:
           LIVE: "1"
         run: |
           set -o pipefail
-          gradle :app:testReleaseUnitTest -i | grep -E "LIVE|circle|300 stops|PASSED|FAILED|SKIPPED|^e: |rror|xception|BUILD|What went wrong|requires"
+          gradle :app:testReleaseUnitTest -i 2>&1 | grep -E "LIVE|circle|300 stops|PASSED|FAILED|SKIPPED|^e: |rror|xception|BUILD|What went wrong|requires"
 
       - name: Build signed release APK
         run: gradle :app:assembleRelease --stacktrace
