@@ -1,5 +1,7 @@
 package za.co.houtenhuiz.routemeshort.ui
 
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.net.Uri
@@ -49,15 +51,15 @@ fun SignDialog(vm: AppViewModel, name: String, onDismiss: () -> Unit, onSigned: 
     }
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         // Read inside the dialog: it is a window of its own, with its own focus and keyboard
-        val focus = androidx.compose.ui.platform.LocalFocusManager.current; val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val area = remember { androidx.compose.ui.focus.FocusRequester() }; val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(20.dp)) {
                 Text("Sign here", style = MaterialTheme.typography.headlineSmall)
                 OutlinedTextField(who, { who = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), label = { Text("Name of the person signing") }, singleLine = true, shape = MaterialTheme.shapes.medium, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(KeyboardCapitalization.Words))
                 Box(Modifier.weight(1f).fillMaxWidth().background(Color.White, MaterialTheme.shapes.large).border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)) {
-                    Canvas(Modifier.fillMaxSize().testTag("sign").onSizeChanged { size = it }.pointerInput(Unit) {
+                    Canvas(Modifier.fillMaxSize().testTag("sign").onSizeChanged { size = it }.focusRequester(area).focusable().pointerInput(Unit) {
                         awaitEachGesture {
-                            val d = awaitFirstDown(); d.consume(); focus.clearFocus(); keys?.hide(); now = listOf(d.position)
+                            val d = awaitFirstDown(); d.consume(); runCatching { area.requestFocus() }; keys?.hide(); now = listOf(d.position)
                             while (true) { val e = awaitPointerEvent(); val p = e.changes.firstOrNull { it.id == d.id } ?: break; if (!p.pressed) break; now = now + p.historical.map { it.position } + p.position; p.consume() }
                             lines += now; now = emptyList()
                         }

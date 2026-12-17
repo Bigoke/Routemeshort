@@ -130,8 +130,9 @@ class WalkThroughTest {
         until { NavSession.state.value?.arrived == true }
         shot("arrived")
         rule.onNodeWithText("Sign").performScrollTo().performClick(); until { seen("Sign here") }
+        rule.onNodeWithText("Name of the person signing").performTextInput("Anna Botha"); shot("sign-name")
         rule.onNodeWithTag("sign").performTouchInput { down(percentOffset(.2f, .6f)); for (k in 1..24) moveTo(percentOffset(.2f + k * .025f, .55f + .12f * kotlin.math.sin(k * .9f))); up() }
-        rule.onNodeWithText("Name of the person signing").performTextInput("Anna Botha"); shot("sign")
+        shot("sign"); rule.onNodeWithTag("sign").assertIsFocused()
         rule.onNodeWithText("Save").performClick(); until { vm.store.trip(id)!!.stops[0].signature != null }
         rule.runOnUiThread { val sid = NavSession.state.value!!.stopId; vm.editStop(id, sid) { it.copy(ticks = listOf(Tick("Collect signed form", true), Tick("Read the meter"))).scanned("6001234567890", true).first } }
         shot("arrived-signed")
