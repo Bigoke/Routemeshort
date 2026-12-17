@@ -57,6 +57,13 @@ class WalkThroughTest {
         rule.onAllNodesWithText("Willows", substring = true)[0].performClick()
         until { seen("1 stop") }; shot("added")
 
+        rule.onNodeWithText("Paste a list").performClick()
+        rule.onNodeWithTag("paste").performTextInput("1. 20 Nelson Mandela Drive, Bloemfontein | Anna | 082 123 4567\nMimosa Mall Bloemfontein\n-29.1391, 26.1930")
+        rule.onNodeWithText("Find 3 addresses").performClick()
+        until { seen("Found ") }; shot("paste")
+        rule.onNodeWithText("Add 3 stops").performClick(); until { seen("4 stops") }
+        println("PASTED " + vm.store.trips.value.single().stops.joinToString(" / ") { "${it.name} (${it.address}) approx=${it.approx} ${it.phone}" })
+        repeat(3) { rule.onNodeWithText("Undo").performClick() }; until { seen("1 stop") }
         val id = vm.store.trips.value.single().id
         rule.runOnUiThread {
             val places = listOf("Universitas Hospital" to LatLng(-29.1186, 26.1845), "Preller Square" to LatLng(-29.1391, 26.1930), "Bram Fischer Airport" to LatLng(-29.0964, 26.2980), "Northridge Mall" to LatLng(-29.0717, 26.2148), "Free State Stadium" to LatLng(-29.1172, 26.2087), "Langenhoven Park" to LatLng(-29.0869, 26.1590))
@@ -114,6 +121,7 @@ class WalkThroughTest {
         rule.onNodeWithText("Done, next stop").performClick()
         until { NavSession.state.value?.number == 2 && NavSession.state.value?.progress != null }
         shot("next")
+        sh("settings put system accelerometer_rotation 0"); sh("settings put system user_rotation 1"); shot("landscape", 2500); sh("settings put system user_rotation 0"); Thread.sleep(1500)
         val log = vm.store.log.value.single()
         println("LOG ${log.from} -> ${log.to} ${log.meters} of ${leg.meters}")
         assertEquals(leg.meters, log.meters, leg.meters * 0.08 + 60)

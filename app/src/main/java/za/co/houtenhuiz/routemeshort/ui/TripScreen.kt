@@ -74,11 +74,11 @@ fun TripScreen(vm: AppViewModel, id: String) {
         val green = if (dark) AColor.rgb(92, 201, 160) else SignGreen.toArgb()
         val onGreen = if (dark) AColor.rgb(0, 48, 31) else AColor.WHITE
         buildList {
-            trip.endPos()?.let { if (trip.endMode == EndMode.PLACE) add(Marker(END, "E", it, AColor.DKGRAY)) }
-            trip.start?.let { add(Marker(START, "S", it.pos, AColor.DKGRAY)) }
             stops.filter { it.active }.forEachIndexed { i, s ->
                 add(Marker(s.id, "${i + 1}", s.pos, if (s.closed) AColor.GRAY else if (s.approx) Doubt.toArgb() else green, if (s.closed || s.approx) AColor.WHITE else onGreen))
             }
+            trip.endPos()?.let { if (trip.endMode == EndMode.PLACE) add(Marker(END, "E", it, AColor.DKGRAY)) }
+            trip.start?.let { add(Marker(START, "S", it.pos, AColor.DKGRAY)) }
         }
     }
 

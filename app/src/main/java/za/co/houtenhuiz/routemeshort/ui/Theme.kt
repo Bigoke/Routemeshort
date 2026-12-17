@@ -1,18 +1,22 @@
 package za.co.houtenhuiz.routemeshort.ui
 
+import android.app.Activity
 import android.graphics.Typeface
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import za.co.houtenhuiz.routemeshort.data.ThemeMode
 
 // Colours taken from South African road signs: guidance green, white, and warning orange
@@ -46,6 +50,11 @@ val TimeStyle = TextStyle(fontFamily = Sign, fontSize = 21.sp, lineHeight = 24.s
 fun AppTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     val isDark = when (mode) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.DARK -> true; ThemeMode.LIGHT -> false }
     val base = Typography()
+    val view = LocalView.current
+    LaunchedEffect(isDark) {
+        val w = (view.context as? Activity)?.window ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(w, view).run { isAppearanceLightStatusBars = !isDark; isAppearanceLightNavigationBars = !isDark }
+    }
     MaterialTheme(
         colorScheme = if (isDark) dark else light,
         shapes = Shapes(small = RoundedCornerShape(6.dp), medium = RoundedCornerShape(10.dp), large = RoundedCornerShape(14.dp), extraLarge = RoundedCornerShape(20.dp)),
