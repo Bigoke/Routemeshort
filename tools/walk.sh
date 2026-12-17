@@ -8,7 +8,7 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
 adb shell am instrument -w $P.test/androidx.test.runner.AndroidJUnitRunner | tee out/test.txt
 adb logcat -d > out/log-all.txt
-grep -E "System.out: |Routing|AndroidRuntime|Plan  |FATAL|$P" out/log-all.txt | tail -400 > out/log.txt; rm out/log-all.txt
+grep -E "System.out: |[Mm]bgl|MapLibre|Routing|AndroidRuntime|Plan  |FATAL|$P" out/log-all.txt | tail -400 > out/log.txt; rm out/log-all.txt
 adb pull /data/local/tmp/shots/. out/
 adb uninstall $P.test; adb uninstall $P
 adb install app/build/outputs/apk/release/app-release.apk

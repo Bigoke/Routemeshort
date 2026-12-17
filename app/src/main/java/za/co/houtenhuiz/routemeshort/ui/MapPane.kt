@@ -2,6 +2,7 @@ package za.co.houtenhuiz.routemeshort.ui
 
 import android.graphics.Color as AColor
 import android.os.Bundle
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -10,15 +11,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.gson.JsonObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -27,12 +32,10 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.*
-import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -44,7 +47,6 @@ import org.maplibre.android.geometry.LatLng as MLatLng
 data class Marker(val id: String, val label: String, val pos: LatLng, val color: Int, val text: Int = AColor.WHITE)
 
 private fun pt(p: LatLng) = Point.fromLngLat(p.lng, p.lat)
-private fun hex(c: Int) = String.format("#%06X", 0xFFFFFF and c)
 
 @Composable
 fun MapPane(
@@ -69,6 +71,9 @@ fun MapPane(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val tap by rememberUpdatedState(onTap); val press by rememberUpdatedState(onLongPress); val moved by rememberUpdatedState(onMove)
+    val pins by rememberUpdatedState(markers)
+    /** Goes up whenever the camera moves, so the pins are drawn in their new place. */
+    var frame by remember { mutableIntStateOf(0) }
     val view = remember {
         MapLibre.getInstance(context)
         // A texture view can be clipped and animated with the rest of the screen
@@ -97,33 +102,25 @@ fun MapPane(
             m.uiSettings.apply { isRotateGesturesEnabled = false; isTiltGesturesEnabled = false; isLogoEnabled = false; isAttributionEnabled = false; isCompassEnabled = false }
             m.cameraPosition = CameraPosition.Builder().target(center?.let { MLatLng(it.lat, it.lng) } ?: MLatLng(-29.0, 25.0)).zoom(if (center != null) zoom else 4.6).build()
             m.addOnMapClickListener { p ->
-                val s = m.projection.toScreenLocation(p); val r = 24 * context.resources.displayMetrics.density
-                val f = m.queryRenderedFeatures(android.graphics.RectF(s.x - r, s.y - r, s.x + r, s.y + r), "stops").firstOrNull()
-                f?.getStringProperty("id")?.let { tap?.invoke(it) }; f != null
+                val t = m.projection.toScreenLocation(p); val r = 26 * context.resources.displayMetrics.density
+                val f = pins.map { it to m.projection.toScreenLocation(MLatLng(it.pos.lat, it.pos.lng)) }.map { (k, o) -> k to kotlin.math.hypot(o.x - t.x, o.y - t.y) }.filter { it.second < r }.minByOrNull { it.second }
+                f?.let { tap?.invoke(it.first.id) }; f != null
             }
             m.addOnMapLongClickListener { p -> press?.invoke(LatLng(p.latitude, p.longitude)); press != null }
-            m.addOnCameraIdleListener { m.cameraPosition.target?.let { moved?.invoke(LatLng(it.latitude, it.longitude)) } }
+            m.addOnCameraMoveListener { frame++ }
+            m.addOnCameraIdleListener { frame++; m.cameraPosition.target?.let { moved?.invoke(LatLng(it.latitude, it.longitude)) } }
             map = m
         }
     }
     LaunchedEffect(map, dark) {
         style = null
         map?.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/" + if (dark) "dark" else "liberty")) { s ->
-            s.addSource(GeoJsonSource("route-src")); s.addSource(GeoJsonSource("stops-src")); s.addSource(GeoJsonSource("here-src"))
+            s.addSource(GeoJsonSource("route-src")); s.addSource(GeoJsonSource("here-src"))
             s.addLayer(LineLayer("route-edge", "route-src").withProperties(lineColor(edge), lineWidth(8.5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
             s.addLayer(LineLayer("route-line", "route-src").withProperties(lineColor(route), lineWidth(5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
             s.addLayer(CircleLayer("here", "here-src").withProperties(circleRadius(7f), circleColor(AColor.rgb(38, 110, 246)), circleStrokeWidth(3f), circleStrokeColor(AColor.WHITE)))
-            s.addLayer(CircleLayer("stops", "stops-src").withProperties(circleRadius(13f), circleColor(get("color")), circleStrokeWidth(2f), circleStrokeColor(edge)))
-            s.addLayer(SymbolLayer("labels", "stops-src").withProperties(
-                textField(get("label")), textSize(13f), textColor(get("text")), textFont(arrayOf("Noto Sans Bold")), textAllowOverlap(true), textIgnorePlacement(true),
-            ))
             style = s
         }
-    }
-    LaunchedEffect(style, markers) {
-        style?.getSourceAs<GeoJsonSource>("stops-src")?.setGeoJson(FeatureCollection.fromFeatures(markers.map { m ->
-            Feature.fromGeometry(pt(m.pos), JsonObject().apply { addProperty("id", m.id); addProperty("label", m.label); addProperty("color", hex(m.color)); addProperty("text", hex(m.text)) })
-        }))
     }
     LaunchedEffect(style, line) {
         style?.getSourceAs<GeoJsonSource>("route-src")?.setGeoJson(FeatureCollection.fromFeatures(if (line.size < 2) emptyList() else listOf(Feature.fromGeometry(LineString.fromLngLats(line.map(::pt))))))
@@ -144,6 +141,21 @@ fun MapPane(
     }
     Box(modifier.clipToBounds()) {
         AndroidView({ view }, Modifier.fillMaxSize())
+        val text = rememberTextMeasurer()
+        Canvas(Modifier.fillMaxSize()) {
+            if (frame < 0) return@Canvas
+            val m = map ?: return@Canvas
+            val rad = 14.dp.toPx()
+            // Later stops first, so the next one ends up on top
+            for (k in markers.asReversed()) {
+                val o = m.projection.toScreenLocation(MLatLng(k.pos.lat, k.pos.lng))
+                if (o.x < -rad || o.y < -rad || o.x > size.width + rad || o.y > size.height + rad) continue
+                val c = Offset(o.x, o.y)
+                drawCircle(Color(edge), rad + 2.dp.toPx(), c); drawCircle(Color(k.color), rad, c)
+                val t = text.measure(k.label, TextStyle(fontFamily = Sign, fontSize = if (k.label.length > 2) 12.sp else 16.sp, color = Color(k.text)))
+                drawText(t, topLeft = Offset(c.x - t.size.width / 2f, c.y - t.size.height / 2f))
+            }
+        }
         Text(
             "© OpenStreetMap contributors · OpenFreeMap", fontSize = 10.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.align(Alignment.BottomEnd).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)).padding(horizontal = 5.dp, vertical = 2.dp),

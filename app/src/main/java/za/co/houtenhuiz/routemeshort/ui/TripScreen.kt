@@ -167,7 +167,7 @@ private fun Stops(vm: AppViewModel, trip: Trip, day: Long, plan: DayTimeline, le
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(trip.start?.name ?: "Start from my location", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Leave on ${dateLong(day)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    Text("Leave ${dateLong(day).replace("Today", "today").replace("Tomorrow", "tomorrow")}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 }
                 Text(Fmt.clock(plan.start), style = TimeStyle)
             }

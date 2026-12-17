@@ -41,7 +41,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val stack = mutableStateListOf<Screen>(Screen.Home)
     val screen get() = stack.last()
     fun open(s: Screen) { stack += s }
-    fun back() { if (stack.size > 1) stack.removeAt(stack.size - 1) }
+    fun back() {
+        if (stack.size <= 1) return
+        val s = stack.removeAt(stack.size - 1)
+        // A route nobody added anything to isn't worth keeping
+        if (s is Screen.TripView && store.trip(s.id)?.stops?.isEmpty() == true) store.removeTrip(s.id)
+    }
 
     /** null = not busy; otherwise progress 0..1 */
     var busy by mutableStateOf<Float?>(null); private set

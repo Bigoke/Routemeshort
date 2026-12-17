@@ -31,7 +31,7 @@ class WalkThroughTest {
     private var n = 0
 
     private fun sh(cmd: String): String = ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(cmd)).use { it.readBytes().decodeToString() }
-    private fun shot(name: String, wait: Long = 1200) { Thread.sleep(wait); sh("screencap -p /data/local/tmp/shots/%02d-$name.png".format(++n)) }
+    private fun shot(name: String, wait: Long = 1200) { rule.waitForIdle(); Thread.sleep(wait); rule.waitForIdle(); sh("screencap -p /data/local/tmp/shots/%02d-$name.png".format(++n)) }
     private fun until(ms: Long = 40_000, f: () -> Boolean) = rule.waitUntil(ms) { f() }
     private fun seen(t: String) = rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
 
@@ -70,7 +70,7 @@ class WalkThroughTest {
         rule.onNodeWithText("Optimise").performClick()
         until(90_000) { vm.busy == null && id in vm.store.trips.value.filter { it.optimised.isNotEmpty() }.map { it.id } }
         assertNull(vm.message)
-        shot("planned", 5000)
+        shot("planned", 9000)
         val trip = vm.store.trip(id)!!
         val plan = vm.timeline(trip, trip.date)
         println("PLAN " + plan.rows.joinToString { "${Fmt.clock(it.arrive)} ${it.stop.name}" } + " km=${Fmt.km(plan.totalMeters)} est=${plan.estimated}")
@@ -91,7 +91,7 @@ class WalkThroughTest {
         rule.runOnUiThread { vm.back(); vm.open(Screen.TripView(id)) }
 
         // Drive the first leg
-        rule.onNodeWithText("Start").performClick()
+        rule.onNode(hasText("Start") and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button)).performClick()
         until { NavSession.state.value != null }
         at(home, 0f); shot("nav-start", 500)
         until { at(home, 5f); Thread.sleep(700); NavSession.state.value?.progress != null }
@@ -102,7 +102,7 @@ class WalkThroughTest {
         path += leg.points.last()
         val shown = HashSet<Turn>()
         for (p in path) {
-            at(p); Thread.sleep(850)
+            at(p); Thread.sleep(850); rule.waitForIdle()
             val st = NavSession.state.value ?: break
             if (st.arrived) break
             assertFalse("off route", st.progress!!.offRoute)
