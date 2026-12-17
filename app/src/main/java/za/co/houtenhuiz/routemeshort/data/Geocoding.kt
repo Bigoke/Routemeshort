@@ -66,7 +66,7 @@ class Geocoding(private val context: Context, private val store: Store) {
             if (near != null) append(String.format(Locale.US, "&lat=%.4f&lon=%.4f", near.lat, near.lng))
             if (store.settings.value.southAfricaOnly) append("&bbox=16.3,-35.0,33.0,-22.0")
         }
-        return parse(Http.get(url), house, store.settings.value.southAfricaOnly)
+        return parse(Http.get(url, fast = true), house, store.settings.value.southAfricaOnly)
     }
 
     private suspend fun phone(q: String, near: LatLng?): List<Hit> = withTimeoutOrNull(5000) {

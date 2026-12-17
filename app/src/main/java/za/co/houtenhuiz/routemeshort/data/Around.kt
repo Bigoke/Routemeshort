@@ -58,7 +58,7 @@ object Nearby {
 
     /** A fast first list from Photon: names, places and distances, without opening hours or phone numbers. */
     suspend fun quick(kind: Kind, at: LatLng): List<Spot> =
-        photon(JSONObject(Http.get("https://photon.komoot.io/reverse?lat=${f(at.lat)}&lon=${f(at.lng)}&radius=50&limit=40&lang=en" + kind.tags.joinToString("") { "&osm_tag=$it" })), at)
+        photon(JSONObject(Http.get("https://photon.komoot.io/reverse?lat=${f(at.lat)}&lon=${f(at.lng)}&radius=50&limit=40&lang=en" + kind.tags.joinToString("") { "&osm_tag=$it" }, fast = true)), at)
 
     fun photon(o: JSONObject, at: LatLng): List<Spot> {
         val a = o.getJSONArray("features")

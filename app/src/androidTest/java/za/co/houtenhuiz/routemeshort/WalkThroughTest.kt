@@ -33,7 +33,7 @@ class WalkThroughTest {
 
     private fun sh(cmd: String): String = ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(cmd)).use { it.readBytes().decodeToString() }
     private fun shot(name: String, wait: Long = 1200) { val end = System.currentTimeMillis() + wait; while (System.currentTimeMillis() < end) { rule.mainClock.advanceTimeBy(200); rule.waitForIdle(); Thread.sleep(200) }; Thread.sleep(700); sh("screencap -p /data/local/tmp/shots/%02d-$name.png".format(++n)) }
-    private fun until(ms: Long = 40_000, f: () -> Boolean) = rule.waitUntil(ms) { f() }
+    private fun until(ms: Long = 40_000, f: () -> Boolean) { try { rule.waitUntil(ms) { f() } } catch (e: Throwable) { shot("FAILED", 300); throw e } }
     private fun seen(t: String) = rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(ins.targetContext) }
