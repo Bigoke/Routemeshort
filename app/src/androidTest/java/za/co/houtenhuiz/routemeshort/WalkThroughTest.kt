@@ -136,12 +136,9 @@ class WalkThroughTest {
         rule.runOnUiThread { val sid = NavSession.state.value!!.stopId; vm.editStop(id, sid) { it.copy(ticks = listOf(Tick("Collect signed form", true), Tick("Read the meter"))).scanned("6001234567890", true).first } }
         shot("arrived-signed")
         val pr = Share.buildProof(ins.targetContext, vm.store, vm.store.trip(id)!!, vm.store.trip(id)!!.stops[0]); toShell(pr.readBytes(), "proof.pdf")
-        // Android Auto: the same drive must give templates the car accepts
-        rule.runOnUiThread { val cc = androidx.car.app.testing.TestCarContext.createCarContext(ins.targetContext); println("CAR " + za.co.houtenhuiz.routemeshort.sys.CarScreen(cc).onGetTemplate()) }
         rule.onNodeWithText("Done, next stop").performClick()
         until { NavSession.state.value?.number == 2 && NavSession.state.value?.progress != null }
         shot("next")
-        rule.runOnUiThread { val cc = androidx.car.app.testing.TestCarContext.createCarContext(ins.targetContext); println("CAR " + za.co.houtenhuiz.routemeshort.sys.CarScreen(cc).onGetTemplate()) }
         sh("settings put system accelerometer_rotation 0"); sh("settings put system user_rotation 1"); shot("landscape", 2500); sh("settings put system user_rotation 0"); Thread.sleep(1500)
         val log = vm.store.log.value.single()
         println("LOG ${log.from} -> ${log.to} ${log.meters} of ${leg.meters}")

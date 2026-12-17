@@ -2,7 +2,7 @@ name: Build Route Me Short
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, check ]
   workflow_dispatch:
 
 permissions:
@@ -49,7 +49,7 @@ jobs:
           LIVE: "1"
         run: |
           set -o pipefail
-          gradle :app:testReleaseUnitTest -i 2>&1 | grep -E "LIVE|circle|300 stops|PASSED|FAILED|SKIPPED|^e: |rror|xception|BUILD|What went wrong|requires"
+          gradle :app:testReleaseUnitTest -i 2>&1 | grep -E "LIVE|circle|300 stops|PASSED|FAILED|CarTest|SKIPPED|^e: |rror|xception|BUILD|What went wrong|requires"
 
       - name: Build signed release APK
         run: gradle :app:assembleRelease --stacktrace
@@ -60,6 +60,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk out/Route-Me-Short-v1.1.${{ github.run_number }}.apk
 
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}

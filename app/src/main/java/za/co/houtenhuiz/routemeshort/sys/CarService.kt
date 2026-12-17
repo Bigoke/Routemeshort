@@ -17,6 +17,7 @@ import kotlinx.coroutines.*
 import za.co.houtenhuiz.routemeshort.core.*
 import za.co.houtenhuiz.routemeshort.data.Store
 import za.co.houtenhuiz.routemeshort.nav.NavSession
+import za.co.houtenhuiz.routemeshort.nav.NavState
 import za.co.houtenhuiz.routemeshort.ui.Lang
 import za.co.houtenhuiz.routemeshort.ui.tr
 import java.time.LocalDate
@@ -67,9 +68,11 @@ class CarScreen(c: CarContext) : Screen(c) {
         runCatching { carContext.getCarService(NavigationManager::class.java).let { if (on) it.navigationStarted() else it.navigationEnded() }; told = on }
     }
 
-    override fun onGetTemplate(): Template {
+    override fun onGetTemplate(): Template = build(NavSession.state.value)
+
+    internal fun build(st: NavState?): Template {
         Lang.use(store.settings.value.lang)
-        val st = NavSession.state.value ?: return routes()
+        if (st == null) return routes()
         val stop = store.trip(st.tripId)?.stops?.firstOrNull { it.id == st.stopId }
         val strip = ActionStrip.Builder().addAction(button(if (st.arrived) "Done" else "I'm here") { if (st.arrived) NavSession.done() else NavSession.arrive() }).addAction(button("End") { NavSession.stop() }).build()
         val b = NavigationTemplate.Builder().setActionStrip(strip).setBackgroundColor(CarColor.GREEN)
