@@ -3,6 +3,7 @@
 P=za.co.houtenhuiz.routemeshort
 mkdir -p out
 adb shell svc wifi enable
+adb shell settings put global hide_error_dialogs 1
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c

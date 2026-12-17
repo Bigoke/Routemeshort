@@ -196,11 +196,12 @@ private fun DrawScope.bend(deg: Float, color: Color) {
     val a = Math.toRadians(deg.toDouble())
     val dx = Math.sin(a).toFloat(); val dy = -Math.cos(a).toFloat()
     val straight = deg == 0f
-    val x0 = 100f - dx * 40f; val y0 = if (straight) 100f else if (Math.abs(deg) > 100) 60f else if (Math.abs(deg) < 60) 112f else 82f
-    val len = if (straight) 38f else 52f
+    val sharp = Math.abs(deg) > 100; val k = if (sharp) 0.8f else 1f
+    val x0 = 100f - dx * (if (sharp) 66f else 40f); val y0 = if (straight) 100f else if (sharp) 40f else if (Math.abs(deg) < 60) 112f else 82f
+    val len = if (straight) 38f else if (sharp) 92f else 52f
     val ex = x0 + dx * len; val ey = y0 + dy * len
     drawPath(Path().apply { moveTo(x0, 192f); lineTo(x0, y0); lineTo(ex, ey) }, color, style = Stroke(28f, join = StrokeJoin.Round))
-    head(ex + dx * 50f, ey + dy * 50f, deg, color)
+    head(ex + dx * 50f * k, ey + dy * 50f * k, deg, color, k)
 }
 
 /** Filled arrow head with its tip at (x, y), pointing at deg clockwise from up. */

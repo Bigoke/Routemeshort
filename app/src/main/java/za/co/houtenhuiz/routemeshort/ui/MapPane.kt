@@ -112,9 +112,13 @@ fun MapPane(
             map = m
         }
     }
+    val newest = remember { intArrayOf(0) }
     LaunchedEffect(map, dark) {
         style = null
+        val mine = ++newest[0]
         map?.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/" + if (dark) "fiord" else "liberty")) { s ->
+            // A style that was replaced while it was still loading must not be used
+            if (mine != newest[0] || map == null) return@setStyle
             s.addSource(GeoJsonSource("route-src")); s.addSource(GeoJsonSource("here-src"))
             s.addLayer(LineLayer("route-edge", "route-src").withProperties(lineColor(edge), lineWidth(8.5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
             s.addLayer(LineLayer("route-line", "route-src").withProperties(lineColor(route), lineWidth(5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
