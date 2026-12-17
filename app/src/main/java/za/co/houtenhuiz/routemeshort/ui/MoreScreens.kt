@@ -184,7 +184,7 @@ fun LogScreen(vm: AppViewModel) {
                         Badge(if (e.business) Icons.Rounded.Work else Icons.Rounded.Person, if (e.business) c.primary else c.onSurfaceVariant, if (e.business) c.primaryContainer else c.surfaceContainerHighest); Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Raw(tr("{0} to {1}", e.from, e.to), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Raw(listOf(date(day(e).toEpochDay()), if (!e.business) tr("Private") else e.reason.ifBlank { tr("No reason") }).joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = if (e.business && e.reason.isBlank()) c.tertiary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Raw(listOf(date(day(e).toEpochDay()), if (!e.business) tr("Private") else e.reason.ifBlank { tr("No reason") }).joinToString("\u2002·\u2002"), style = MaterialTheme.typography.bodySmall, color = if (e.business && e.reason.isBlank()) c.tertiary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Raw(km(e.meters), style = MaterialTheme.typography.titleSmall)
                     }
@@ -220,7 +220,7 @@ fun PlacesScreen(vm: AppViewModel) {
     Page("Saved places", { vm.back() }) { pad ->
         if (places.isEmpty()) Text("Places you save or correct show up here, and first when you search.", Modifier.padding(pad).padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         else LazyColumn(Modifier.padding(pad)) {
-            items(places.sortedBy { it.name.lowercase() }, key = { it.id }) { p -> Line(Icons.Rounded.Bookmark, p.name, raw = true, tint = MaterialTheme.colorScheme.primary, value = listOf(p.address, p.contact, p.phone).filter { it.isNotBlank() }.joinToString("  ·  "), onClick = { edit = p }) }
+            items(places.sortedBy { it.name.lowercase() }, key = { it.id }) { p -> Line(Icons.Rounded.Bookmark, p.name, raw = true, tint = MaterialTheme.colorScheme.primary, value = listOf(p.address, p.contact, p.phone).filter { it.isNotBlank() }.joinToString("\u2002·\u2002"), onClick = { edit = p }) }
         }
     }
     edit?.let { p ->

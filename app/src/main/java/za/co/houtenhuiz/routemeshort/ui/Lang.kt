@@ -485,6 +485,7 @@ walking => stap
 {0} of {1} delivered => {0} van {1} afgelewer
 {0} of {1} done => {0} van {1} klaar
 {0} parcels => {0} pakkies
+1 parcel => 1 pakkie
 {0} photos => {0} foto's
 {0} saved. Tap to delete. => {0} gestoor. Tik om te verwyder.
 {0} stops => {0} stoppe

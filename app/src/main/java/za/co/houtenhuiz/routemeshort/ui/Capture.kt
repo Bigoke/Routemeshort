@@ -40,7 +40,6 @@ import java.io.File
 /** Full-screen signing area. Saves a black-on-white picture and the signer's name. */
 @Composable
 fun SignDialog(vm: AppViewModel, name: String, onDismiss: () -> Unit, onSigned: (String, String) -> Unit) {
-    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val lines = remember { mutableStateListOf<List<Offset>>() }; var now by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var who by remember { mutableStateOf(name) }; var size by remember { mutableStateOf(IntSize.Zero) }; val scope = rememberCoroutineScope()
     fun path(l: List<Offset>) = Path().apply {
@@ -49,14 +48,16 @@ fun SignDialog(vm: AppViewModel, name: String, onDismiss: () -> Unit, onSigned: 
         for (i in 1 until l.size) { val a = l[i - 1]; val b = l[i]; quadraticTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2) }
     }
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        // Read inside the dialog: it is a window of its own, with its own focus and keyboard
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current; val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().padding(20.dp)) {
+            Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(20.dp)) {
                 Text("Sign here", style = MaterialTheme.typography.headlineSmall)
                 OutlinedTextField(who, { who = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), label = { Text("Name of the person signing") }, singleLine = true, shape = MaterialTheme.shapes.medium, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(KeyboardCapitalization.Words))
                 Box(Modifier.weight(1f).fillMaxWidth().background(Color.White, MaterialTheme.shapes.large).border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)) {
                     Canvas(Modifier.fillMaxSize().testTag("sign").onSizeChanged { size = it }.pointerInput(Unit) {
                         awaitEachGesture {
-                            val d = awaitFirstDown(); d.consume(); focus.clearFocus(); now = listOf(d.position)
+                            val d = awaitFirstDown(); d.consume(); focus.clearFocus(); keys?.hide(); now = listOf(d.position)
                             while (true) { val e = awaitPointerEvent(); val p = e.changes.firstOrNull { it.id == d.id } ?: break; if (!p.pressed) break; now = now + p.historical.map { it.position } + p.position; p.consume() }
                             lines += now; now = emptyList()
                         }
@@ -69,10 +70,14 @@ fun SignDialog(vm: AppViewModel, name: String, onDismiss: () -> Unit, onSigned: 
                     Cta("Cancel", Modifier.weight(1f), soft = true) { onDismiss() }
                     Cta("Clear", Modifier.weight(1f), soft = true) { lines.clear() }
                     Cta("Save", Modifier.weight(1f), enabled = lines.isNotEmpty()) {
-                        val k = 900f / size.width.coerceAtLeast(1)
-                        val b = Bitmap.createBitmap(900, (size.height * k).toInt().coerceIn(1, 2400), Bitmap.Config.ARGB_8888)
-                        val cv = android.graphics.Canvas(b); cv.drawColor(android.graphics.Color.WHITE); cv.scale(k, k)
-                        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 4f / k; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+                        // Keep only the signed part, so it prints at a good size
+                        val all = lines.flatten(); val edge = size.width * .04f
+                        val l = all.minOf { it.x } - edge; val t = all.minOf { it.y } - edge
+                        val w = (all.maxOf { it.x } + edge - l).coerceAtLeast(size.width * .3f); val h = all.maxOf { it.y } + edge - t
+                        val k = 900f / maxOf(w, h)
+                        val b = Bitmap.createBitmap((w * k).toInt().coerceAtLeast(1), (h * k).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                        val cv = android.graphics.Canvas(b); cv.drawColor(android.graphics.Color.WHITE); cv.scale(k, k); cv.translate(-l, -t)
+                        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 9f / k; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
                         lines.forEach { cv.drawPath(path(it).asAndroidPath(), p) }
                         scope.launch { onSigned(vm.saveBitmap(b), who.trim()); onDismiss() }
                     }

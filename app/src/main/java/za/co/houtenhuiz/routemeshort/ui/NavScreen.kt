@@ -125,7 +125,7 @@ private fun Panel(vm: AppViewModel, st: NavState, stop: Stop, onClose: () -> Uni
         MapPane(Modifier.fillMaxWidth().weight(1f), listOf(Marker(stop.id, "${st.number}", stop.pos, AColor.rgb(92, 201, 160), AColor.rgb(0, 48, 31))), st.leg?.points ?: emptyList(), st.pos, fit = st.leg ?: st.stopId, padding = 70)
         Column(Modifier.padding(22.dp, 16.dp, 22.dp, 8.dp)) {
             Raw(stop.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Raw(listOfNotNull(tr("Stop {0} of {1}", st.number, st.count), st.progress?.let { Fmt.km(it.remaining) }, st.arriveAt?.let { tr("arrive {0}", clock(it)) }).joinToString("  ·  "), color = c.onSurfaceVariant)
+            Raw(listOfNotNull(tr("Stop {0} of {1}", st.number, st.count), st.progress?.let { Fmt.km(it.remaining) }, st.arriveAt?.let { tr("arrive {0}", clock(it)) }).joinToString("\u2002·\u2002"), color = c.onSurfaceVariant)
         }
         st.weather?.let { Notice(it, true, Modifier.padding(16.dp, 4.dp)) }
         Choice(prompts, settings.prompt(st.walking)) { v -> vm.store.editSettings { if (st.walking) it.copy(walkPrompt = v) else it.copy(drivePrompt = v) } }

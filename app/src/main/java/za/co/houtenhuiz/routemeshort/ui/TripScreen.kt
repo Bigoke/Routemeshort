@@ -234,7 +234,7 @@ private fun Stops(vm: AppViewModel, trip: Trip, day: Long, plan: DayTimeline, le
                     Box(Modifier.width(34.dp).spine(c.primary, up = true, down = false), Alignment.Center) { Icon(Icons.Rounded.SportsScore, null, Modifier.background(c.surfaceContainer, CircleShape), tint = c.primary) }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Raw("${Fmt.duration(plan.endDrive)}  ·  ${Fmt.km(plan.endMeters)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        Raw("${Fmt.duration(plan.endDrive)}\u2002·\u2002${Fmt.km(plan.endMeters)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                         Raw(if (trip.endMode == EndMode.RETURN) tr("Back at {0}", trip.start?.name ?: tr("start")) else trip.end?.name ?: tr("End point"), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Raw(Fmt.clock(e), style = TimeStyle)
@@ -270,10 +270,10 @@ private fun StopRow(n: Int, r: Row, sky: Hour?, more: Boolean, onClick: () -> Un
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Raw("${if (r.estimated) "~" else ""}${Fmt.duration(r.driveSec)}  ·  ${Fmt.km(r.meters)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            Raw("${if (r.estimated) "~" else ""}${Fmt.duration(r.driveSec)}\u2002·\u2002${Fmt.km(r.meters)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             Raw(s.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val info = listOfNotNull(tr("{0} visit", Fmt.duration(s.visitMin * 60.0)), window(s.from, s.to), if (r.wait > 60) tr("wait {0}", Fmt.duration(r.wait)) else null, s.contact.ifBlank { null },
-                if (s.parcels.isNotEmpty()) tr("{0} parcels", s.parcels.size) else null).joinToString("  ·  ")
+                if (s.parcels.isNotEmpty()) (if (s.parcels.size == 1) tr("1 parcel") else tr("{0} parcels", s.parcels.size)) else null).joinToString("\u2002·\u2002")
             Raw(info, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (s.approx && !s.closed) Text("Check this pin", style = MaterialTheme.typography.labelMedium, color = c.tertiary)
             if (late) Raw(tr("{0} late", Fmt.duration(r.late)), style = MaterialTheme.typography.labelMedium, color = c.error)

@@ -67,7 +67,7 @@ fun NearbyScreen(vm: AppViewModel, s: Screen.NearbyView) {
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Raw(x.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Raw(listOf(tr(x.type), x.address).filter { it.isNotBlank() && it != x.name }.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Raw(listOf(tr(x.type), x.address).filter { it.isNotBlank() && it != x.name }.joinToString("\u2002·\u2002"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Spacer(Modifier.width(10.dp)); Raw(Fmt.km(x.meters), style = MaterialTheme.typography.titleSmall)
                         }
@@ -85,7 +85,7 @@ private fun SpotSheet(vm: AppViewModel, x: Spot, onClose: () -> Unit) {
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = c.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             Raw(x.name, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.headlineSmall)
-            Raw(listOf(tr(x.type), Fmt.km(x.meters), x.address).filter { it.isNotBlank() }.joinToString("  ·  "), Modifier.padding(horizontal = 20.dp), color = c.onSurfaceVariant)
+            Raw(listOf(tr(x.type), Fmt.km(x.meters), x.address).filter { it.isNotBlank() }.joinToString("\u2002·\u2002"), Modifier.padding(horizontal = 20.dp), color = c.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
             if (x.hours.isNotBlank()) Line(Icons.Rounded.Schedule, x.hours, "Opening hours", raw = true)
             if (x.phone.isNotBlank()) Line(Icons.Rounded.Phone, x.phone, "Call", raw = true, onClick = { Share.call(context, x.phone) })

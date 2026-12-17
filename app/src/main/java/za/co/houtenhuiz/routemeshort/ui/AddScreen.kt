@@ -124,7 +124,7 @@ fun AddScreen(vm: AppViewModel, s: Screen.Add) {
                     val d = vm.here?.let { Geo.distance(it, h.pos) }
                     Line(
                         if (h.saved != null) Icons.Rounded.Bookmark else Icons.Rounded.Place, h.name, raw = true, value =
-                        listOfNotNull(h.address.ifBlank { null }, d?.let { Fmt.km(it) }).joinToString("  ·  "), tint = if (h.approx) c.tertiary else c.primary, onClick = { choose(h) },
+                        listOfNotNull(h.address.ifBlank { null }, d?.let { Fmt.km(it) }).joinToString("\u2002·\u2002"), tint = if (h.approx) c.tertiary else c.primary, onClick = { choose(h) },
                     ) { if (h.approx) Text("Street only", style = MaterialTheme.typography.bodySmall, color = c.tertiary) }
                 }
                 if (state == "none") item {

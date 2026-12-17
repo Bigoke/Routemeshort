@@ -52,7 +52,7 @@ class NextStopWidget : AppWidgetProvider() {
                 val r = plan.rows.firstOrNull { !it.stop.closed }
                 val left = plan.rows.count { !it.stop.closed }
                 v.setTextViewText(R.id.w_title, t.name); v.setTextViewText(R.id.w_stop, r?.stop?.name ?: "")
-                v.setTextViewText(R.id.w_info, listOfNotNull(r?.let { Fmt.clock(it.arrive) }, if (day == today) null else LocalDate.ofEpochDay(day).let { "%02d/%02d/%d".format(it.dayOfMonth, it.monthValue, it.year) }, tr(if (left == 1) "1 stop left" else "$left stops left")).joinToString("  ·  "))
+                v.setTextViewText(R.id.w_info, listOfNotNull(r?.let { Fmt.clock(it.arrive) }, if (day == today) null else LocalDate.ofEpochDay(day).let { "%02d/%02d/%d".format(it.dayOfMonth, it.monthValue, it.year) }, tr(if (left == 1) "1 stop left" else "$left stops left")).joinToString("\u2002·\u2002"))
                 val ready = day == today && day in t.optimised
                 v.setViewVisibility(R.id.w_go, if (ready) View.VISIBLE else View.GONE); v.setTextViewText(R.id.w_go, tr(if (t.startedAt[day] != null) "Continue" else "Start"))
                 if (ready) v.setOnClickPendingIntent(R.id.w_go, open(c, 2, Intent(START).putExtra("trip", t.id).putExtra("day", day)))

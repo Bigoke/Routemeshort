@@ -150,8 +150,8 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
         "history" -> AlertDialog({ ask = "" }, title = { Text("Earlier visits", style = MaterialTheme.typography.titleLarge) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) { History.at(vm.store.visits.value, s.name, s.pos).take(30).forEach { v ->
                 val z = java.time.Instant.ofEpochMilli(v.arrived).atZone(java.time.ZoneId.systemDefault())
-                Raw(date(z.toLocalDate().toEpochDay()) + "  " + "%02d:%02d".format(z.hour, z.minute) + "  ·  " + Fmt.duration((v.left - v.arrived) / 1000.0), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
-                Raw(listOf(v.trip, v.note).filter { it.isNotBlank() }.joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Raw(date(z.toLocalDate().toEpochDay()) + "  " + "%02d:%02d".format(z.hour, z.minute) + "\u2002·\u2002" + Fmt.duration((v.left - v.arrived) / 1000.0), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+                Raw(listOf(v.trip, v.note).filter { it.isNotBlank() }.joinToString("\u2002·\u2002"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             } }
         }, confirmButton = { TextButton({ ask = "" }) { Text("Close") } })
         "custom" -> {

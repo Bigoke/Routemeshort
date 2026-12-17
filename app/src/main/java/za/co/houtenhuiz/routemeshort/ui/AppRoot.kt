@@ -136,7 +136,7 @@ private fun Home(vm: AppViewModel) {
                         vm.local?.let { l ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(icon(Weather.sky(l.hour.code)), null, Modifier.size(18.dp), tint = c.primary); Spacer(Modifier.width(7.dp))
-                                Raw(listOfNotNull(vm.town, "${Math.round(l.hour.temp)}°", Say.sky(Weather.sky(l.hour.code))).joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                                Raw(listOfNotNull(vm.town, "${Math.round(l.hour.temp)}°", Say.sky(Weather.sky(l.hour.code))).joinToString("\u2002·\u2002"), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                             }
                         }
                     }
@@ -204,7 +204,7 @@ private fun Hero(vm: AppViewModel, t: Trip) {
             }
             Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Raw(listOfNotNull(stops(plan.rows.size) + if (done > 0) ", " + tr("{0} done", done) else "", Fmt.km(plan.totalMeters).takeIf { plan.rows.isNotEmpty() }).joinToString("  ·  "), Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                Raw(listOfNotNull(stops(plan.rows.size) + if (done > 0) ", " + tr("{0} done", done) else "", Fmt.km(plan.totalMeters).takeIf { plan.rows.isNotEmpty() }).joinToString("\u2002·\u2002"), Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.bodyMedium)
                 Surface(shape = RoundedCornerShape(14.dp), color = Color.White) { Text(if (t.startedAt[day] != null && next != null) "Continue" else if (t.stops.isEmpty()) "Add stops" else "Open", Modifier.padding(20.dp, 11.dp), color = DeepGreen, style = MaterialTheme.typography.titleSmall) }
             }
         }

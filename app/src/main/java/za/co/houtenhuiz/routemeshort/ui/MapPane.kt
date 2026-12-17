@@ -176,7 +176,7 @@ fun MapPane(
             }
         }
         Raw(
-            "© OpenStreetMap contributors · OpenFreeMap", fontSize = 10.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurface,
+            "© OpenStreetMap contributors, OpenFreeMap", fontSize = 10.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = bottomCover).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)).padding(horizontal = 5.dp, vertical = 2.dp),
         )
     }
