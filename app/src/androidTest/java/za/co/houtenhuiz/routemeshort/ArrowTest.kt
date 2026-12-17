@@ -22,7 +22,7 @@ class ArrowTest {
         rule.setContent {
             FlowRow(Modifier.fillMaxSize().background(Color.Black).padding(top = 60.dp, start = 8.dp)) { Turn.entries.forEach { TurnArrow(it, 2, Color.White, Modifier.padding(10.dp).size(110.dp)) } }
         }
-        rule.waitForIdle()
+        rule.waitForIdle(); Thread.sleep(1500)
         for (c in listOf("mkdir -p /data/local/tmp/shots", "screencap -p /data/local/tmp/shots/00-arrows.png"))
             ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(c)).use { it.readBytes() }
     }
