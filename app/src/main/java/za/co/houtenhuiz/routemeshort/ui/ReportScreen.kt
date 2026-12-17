@@ -59,6 +59,7 @@ fun ReportScreen(vm: AppViewModel, at: Screen.ReportView) {
             Label("The day")
             Group {
                 Line(Icons.Rounded.CheckCircle, "Stops visited", tr("{0} of {1}", r.visited, r.planStops) + if (r.skipped.isNotEmpty()) ", " + tr("{0} skipped", r.skipped.size) else "")
+                r.started?.let { b -> val late = (b - NavSession.dayStart(at.day)) / 1000.0 - t.departMin * 60; Line(Icons.Rounded.TripOrigin, "Departure", clockAt(b) + ". " + tr("Planned {0}, {1}", Fmt.clockMin(t.departMin), shift(late))) }
                 if (r.judged > 0) Line(Icons.Rounded.Schedule, "On time", tr("{0} of {1}. Within the arrival window, or at most 10 minutes after the plan.", r.onTime, r.judged))
                 r.out?.let { Line(Icons.Rounded.Timelapse, "Total time out", Fmt.duration(it)) }
                 if (r.moving > 0) { Line(Icons.Rounded.Speed, "Average while moving", kmh(r.movingAverage)); Line(Icons.Rounded.Traffic, "Standing still on the road", Fmt.duration(r.standing)) }

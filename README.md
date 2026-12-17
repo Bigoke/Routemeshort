@@ -12,6 +12,9 @@ info@houtenhuiz.co.za, +27 72 872 8080
 - **Navigation**: one arrow, one distance, street names and the arrival time, for driving and walking. Sounds, voice, both or silent. Continues after a closed app. An Android Auto screen is included, but real cars only show it when the app is installed through Google Play (an internal test track is enough).
 - **Weather**: forecast at the time you reach each stop, with warnings for storms, heavy rain, strong wind, fog, heat and frost. These are worked out from the forecast and are not official warnings.
 - **Records**: proof of visit as PDF, and a travel logbook by South African tax year as Excel or PDF, with business and private trips, reasons, odometer readings and fuel cost.
+- **Vehicles and drivers**: any number, each route with its own. Every vehicle has its own logbook with the details SARS asks for, and an estimate from the SARS cost table (2027 tax year; add the new table to `CostScale` each March).
+- **Travel report**: planned against actual times and distance, average and top speed, time standing still, on-time arrivals, fuel, driver and vehicle, as PDF or Excel. Navigation includes the drive back to the end point.
+- **Copy a route** and choose which stops to take along.
 - **Safety**: daily backup to a folder of your choice, including photos. Offline map download. Home screen widget. English and Afrikaans.
 
 ## Install

@@ -4,7 +4,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 enum class Fuel(val label: String) { PETROL("Petrol"), DIESEL("Diesel"), HYBRID("Hybrid"), ELECTRIC("Electric") }
-enum class Owner(val label: String) { OWNED("Paid off"), FINANCED("Financed"), LEASED("Leased"), COMPANY("Company car") }
+enum class Owner(val label: String) { OWNED("Paid off"), FINANCED("Financed"), LEASED("Leased"), COMPANY("Company") }
 
 /** A car or bakkie, with what SARS asks about it. Dates are epoch days; 0 means a number was not filled in. */
 data class Vehicle(

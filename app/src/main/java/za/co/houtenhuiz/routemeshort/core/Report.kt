@@ -87,7 +87,7 @@ object Reports {
             listOf(b("Travel report")), listOf("Route", t.name), listOf("Date", java.time.LocalDate.ofEpochDay(day)),
             listOf("Driver", d?.name), listOf("Employee number", d?.staff), listOf("Vehicle", v?.full?.ifBlank { v.title }), listOf("Registration", v?.reg), emptyList(),
             listOf(null, b("Planned"), b("Actual")), listOf("Distance (km)", km(r.planMeters), km(r.meters)), listOf("Driving (min)", min(r.planDrive), min(r.drive)), listOf("At stops (min)", min(r.planVisit), min(r.visit)), emptyList(),
-            listOf("Started", r.started?.let(time)), listOf("Finished", r.finished?.let(time)), listOf("Stops visited", r.visited.toDouble()), listOf("Stops skipped", r.skipped.size.toDouble()), listOf("On time", "${r.onTime} / ${r.judged}"),
+            listOf("Planned start", Fmt.clockMin(t.departMin)), listOf("Started", r.started?.let(time)), listOf("Finished", r.finished?.let(time)), listOf("Stops visited", r.visited.toDouble()), listOf("Stops skipped", r.skipped.size.toDouble()), listOf("On time", "${r.onTime} / ${r.judged}"),
             listOf("Average speed (km/h)", one(r.average)), listOf("Average while moving (km/h)", one(r.movingAverage)), listOf("Top speed (km/h)", one(r.top)), listOf("Standing in traffic (min)", min(r.standing)),
             listOf("Fuel, estimated (l or kWh)", one(v?.used(r.meters))), listOf("Fuel cost, estimated (R)", one(v?.cost(r.meters))), emptyList(), listOf("Made with Route Me Short by Houtenhuiz Development Studio."),
         )

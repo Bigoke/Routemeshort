@@ -138,7 +138,7 @@ object Share {
             y += 8
         }
         title("The day")
-        pairs(listOf("Started" to r.started?.let { clockAt(it) }, "Finished" to r.finished?.let { clockAt(it) }, "Stops visited" to tr("{0} of {1}", r.visited, r.planStops), "On time" to if (r.judged > 0) tr("{0} of {1}", r.onTime, r.judged) else null,
+        pairs(listOf("Started" to r.started?.let { clockAt(it) + " (" + tr("plan {0}", Fmt.clockMin(t.departMin)) + ")" }, "Finished" to r.finished?.let { clockAt(it) }, "Stops visited" to tr("{0} of {1}", r.visited, r.planStops), "On time" to if (r.judged > 0) tr("{0} of {1}", r.onTime, r.judged) else null,
             "Average while moving" to r.movingAverage?.let { kmh(it) }, "Standing in traffic" to if (r.moving > 0) Fmt.duration(r.standing) else null, "Fuel, estimated" to v?.used(r.meters)?.let { "%.1f %s".format(Locale.US, it, if (v.fuel == Fuel.ELECTRIC) "kWh" else "l") }, "Fuel cost, estimated" to v?.cost(r.meters)?.let { "R %.2f".format(Locale.US, it) },
             "Skipped" to r.skipped.joinToString { it.name }, "Not visited" to r.open.joinToString { it.name }))
         val col = listOf(m, m + 178, m + 222, m + 266, m + 326, m + 366, m + 410, m + 458)
