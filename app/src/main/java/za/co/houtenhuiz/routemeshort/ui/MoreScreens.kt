@@ -8,6 +8,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
@@ -15,11 +16,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import za.co.houtenhuiz.routemeshort.nav.Sounds
+import za.co.houtenhuiz.routemeshort.sys.Backup
+import za.co.houtenhuiz.routemeshort.sys.OfflineMaps
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import za.co.houtenhuiz.routemeshort.*
 import za.co.houtenhuiz.routemeshort.R
@@ -28,79 +37,180 @@ import za.co.houtenhuiz.routemeshort.data.*
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.LocalDate
 import java.util.Locale
+
+private val prompts = listOf(Prompt.SOUND to "Sounds", Prompt.VOICE to "Voice", Prompt.BOTH to "Both", Prompt.SILENT to "Silent")
 
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
     val s by vm.store.settings.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val context = LocalContext.current; val scope = rememberCoroutineScope()
     fun set(f: (Settings) -> Settings) = vm.store.editSettings(f)
-    var key by remember { mutableStateOf(false) }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u ->
-        if (u != null) vm.message = if (runCatching { context.contentResolver.openOutputStream(u)!!.use { it.write(vm.store.backup().toByteArray()) } }.isSuccess) "Backup saved." else "Couldn't save the backup. Try another folder."
+    var ask by remember { mutableStateOf("") }; var maps by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { OfflineMaps.list(context) { maps = it.size } }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { u ->
+        if (u != null) scope.launch { vm.message = if (withContext(Dispatchers.IO) { runCatching { vm.store.backupZip(context.contentResolver.openOutputStream(u)!!) }.isSuccess }) "Backup saved." else "Couldn't save the backup. Try another folder." }
     }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
-        if (u != null) vm.message = runCatching { vm.store.restore(context.contentResolver.openInputStream(u)!!.use { it.readBytes().decodeToString() }) }
-            .fold({ "Backup restored with ${plural(it, "route")}." }, { "That file isn't a Route Me Short backup." })
+        if (u != null) scope.launch { vm.message = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(u)!!.use { vm.store.restoreAny(it) } } }.fold({ tr("Backup restored. Routes in it: {0}.", it) }, { "That file isn't a Route Me Short backup." }) }
     }
-    Page("Settings", { vm.back() }) { pad ->
-        Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            Label("Planning")
-            Line(Icons.Rounded.Home, "Usual start point", s.home?.let { listOf(it.name, it.address).filter { x -> x.isNotBlank() }.joinToString(", ") } ?: "Not set", onClick = { vm.open(Screen.Add(null, Purpose.HOME)) }) {
-                if (s.home != null) IconButton({ set { it.copy(home = null) } }) { Icon(Icons.Rounded.Close, "Remove") }
-            }
-            Line(Icons.Rounded.HourglassBottom, "Visit time for new stops") { Stepper(s.defaultVisit, 5, 0..240, { "$it min" }) { v -> set { it.copy(defaultVisit = v) } } }
-            Line(Icons.Rounded.Traffic, "Extra time for traffic", "Added to every drive") { Stepper(s.basePercent, 5, 0..100, { "$it%" }) { v -> set { it.copy(basePercent = v) } } }
-            Line(Icons.Rounded.Timelapse, "In weekday peak hours", "06:30 to 08:30 and 16:00 to 18:00") { Stepper(s.peakPercent, 5, 0..200, { "$it%" }) { v -> set { it.copy(peakPercent = v) } } }
-            Label("Navigation")
-            Toggle(Icons.AutoMirrored.Rounded.VolumeUp, "Sounds", "Chimes before and at each turn", s.sound) { v -> set { it.copy(sound = v) } }
-            Toggle(Icons.Rounded.Vibration, "Vibrate", null, s.vibrate) { v -> set { it.copy(vibrate = v) } }
-            Toggle(Icons.Rounded.Signpost, "Show street names", null, s.showStreet) { v -> set { it.copy(showStreet = v) } }
-            Line(Icons.Rounded.RecordVoiceOver, "Spoken directions", if (s.voice == Voice.AFRIKAANS) "Uses the phone's Afrikaans voice if one is installed" else null)
-            Choice(listOf(Voice.OFF to "Off", Voice.ENGLISH to "English", Voice.AFRIKAANS to "Afrikaans"), s.voice) { v -> set { it.copy(voice = v) } }
-            Label("Address search")
-            Toggle(Icons.Rounded.Public, "Only South Africa", "Includes Lesotho and Eswatini", s.southAfricaOnly) { v -> set { it.copy(southAfricaOnly = v) } }
-            Toggle(Icons.Rounded.PhoneAndroid, "Also use the phone's address lookup", "Often better at house numbers. Searches go to the phone's provider, usually Google.", s.phoneLookup) { v -> set { it.copy(phoneLookup = v) } }
-            Line(Icons.Rounded.Key, "openrouteservice key", if (s.orsKey.isBlank()) "Optional. Faster planning for long lists." else "Added", onClick = { key = true })
-            Label("Appearance")
-            Choice(listOf(ThemeMode.SYSTEM to "Phone", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark"), s.theme) { v -> set { it.copy(theme = v) } }
-            Label("Your data")
-            Line(Icons.Rounded.Save, "Save a backup", "Routes, places, km log and settings. Photos aren't included.", onClick = { save.launch("Route Me Short backup.json") })
-            Line(Icons.Rounded.Restore, "Restore a backup", onClick = { load.launch(arrayOf("*/*")) })
-            Line(Icons.Rounded.Info, "About", "Houtenhuiz Development Studio", onClick = { vm.open(Screen.About) })
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->
+        if (u != null) {
+            context.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            set { it.copy(backupFolder = u.toString()) }
+            scope.launch { vm.message = if (withContext(Dispatchers.IO) { Backup.run(context) }) "Daily backup is on. The first one has been saved." else "Couldn't write to that folder. Choose another one." }
         }
     }
-    if (key) {
-        var t by remember { mutableStateOf(s.orsKey) }; val link = LocalUriHandler.current
-        AlertDialog({ key = false }, title = { Text("openrouteservice key", style = MaterialTheme.typography.titleLarge) }, text = {
-            Column {
-                Text("The app works without a key. A free key from HeiGIT makes planning faster for long lists.")
-                TextButton({ link.openUri("https://account.heigit.org/") }) { Text("Get a free key") }
-                OutlinedTextField(t, { t = it.trim() }, label = { Text("Key") }, singleLine = true)
+    var sounds by remember { mutableStateOf<Sounds?>(null) }
+    DisposableEffect(Unit) { onDispose { sounds?.close() } }
+    fun hear(walk: Boolean) { sounds?.close(); sounds = Sounds(context, walk) { vm.store.settings.value }.also { it.example() } }
+    Page("Settings", null) { pad ->
+        Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            Label("Language", Modifier.offset(y = (-8).dp))
+            Group { Choice(listOf(AppLang.ENGLISH to "English", AppLang.AFRIKAANS to "Afrikaans"), s.lang) { v -> set { it.copy(lang = v, voice = if (v == AppLang.AFRIKAANS) Voice.AFRIKAANS else Voice.ENGLISH) } } }
+            Label("Navigation prompts")
+            Group {
+                Line(Icons.Rounded.DirectionsCar, "When driving") { TextButton({ hear(false) }) { Text("Listen") } }
+                Choice(prompts, s.drivePrompt) { v -> set { it.copy(drivePrompt = v) } }
+                Line(Icons.AutoMirrored.Rounded.DirectionsWalk, "When walking") { TextButton({ hear(true) }) { Text("Listen") } }
+                Choice(prompts, s.walkPrompt) { v -> set { it.copy(walkPrompt = v) } }
+                Line(Icons.Rounded.RecordVoiceOver, "Voice language", if (s.voice == Voice.AFRIKAANS) "Uses the phone's Afrikaans voice if one is installed" else null)
+                Choice(listOf(Voice.ENGLISH to "English", Voice.AFRIKAANS to "Afrikaans"), s.voice) { v -> set { it.copy(voice = v) } }
+                Toggle(Icons.Rounded.Vibration, "Vibrate", null, s.vibrate) { v -> set { it.copy(vibrate = v) } }
+                Toggle(Icons.Rounded.Signpost, "Show street names", null, s.showStreet) { v -> set { it.copy(showStreet = v) } }
             }
-        }, confirmButton = { TextButton({ set { it.copy(orsKey = t) }; key = false }) { Text("Save") } }, dismissButton = { TextButton({ key = false }) { Text("Cancel") } })
+            Label("Planning")
+            Group {
+                Line(Icons.Rounded.Home, "Usual start point", s.home?.let { listOf(it.name, it.address).filter { x -> x.isNotBlank() }.joinToString(", ") } ?: "Not set", onClick = { vm.open(Screen.Add(null, Purpose.HOME)) }) {
+                    if (s.home != null) IconButton({ set { it.copy(home = null) } }) { Icon(Icons.Rounded.Close, tr("Remove")) }
+                }
+                Line(Icons.Rounded.HourglassBottom, "Visit time for new stops") { Stepper(s.defaultVisit, 5, 0..240, { "$it min" }) { v -> set { it.copy(defaultVisit = v) } } }
+                Line(Icons.Rounded.Traffic, "Extra time for traffic", "Added to every drive") { Stepper(s.basePercent, 5, 0..100, { "$it%" }) { v -> set { it.copy(basePercent = v) } } }
+                Line(Icons.Rounded.Timelapse, "In weekday peak hours", "06:30 to 08:30 and 16:00 to 18:00") { Stepper(s.peakPercent, 5, 0..200, { "$it%" }) { v -> set { it.copy(peakPercent = v) } } }
+                Toggle(Icons.Rounded.Thunderstorm, "Weather and warnings", "Forecast by Open-Meteo", s.weather) { v -> set { it.copy(weather = v) } }
+            }
+            Label("Vehicle")
+            Group {
+                Line(Icons.Rounded.DirectionsCar, "Vehicle and registration", listOf(s.vehicle, s.reg).filter { it.isNotBlank() }.joinToString(", ").ifBlank { tr("Shown on the logbook") }, onClick = { ask = "car" })
+                Line(Icons.Rounded.LocalGasStation, "Fuel cost", if (s.litres > 0 && s.price > 0) tr("{0} l/100 km at R{1} a litre", num(s.litres), num(s.price)) else "Fill in to see what each trip costs", onClick = { ask = "fuel" })
+            }
+            Label("Address search")
+            Group {
+                Toggle(Icons.Rounded.Public, "Only South Africa", "Includes Lesotho and Eswatini", s.southAfricaOnly) { v -> set { it.copy(southAfricaOnly = v) } }
+                Toggle(Icons.Rounded.PhoneAndroid, "Also use the phone's address lookup", "Often better at house numbers. Searches go to the phone's provider, usually Google.", s.phoneLookup) { v -> set { it.copy(phoneLookup = v) } }
+                Line(Icons.Rounded.Key, "openrouteservice key", if (s.orsKey.isBlank()) "Optional. Faster planning for long lists." else "Added", onClick = { ask = "key" })
+            }
+            Label("Appearance")
+            Group { Choice(listOf(ThemeMode.SYSTEM to "Phone", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark"), s.theme) { v -> set { it.copy(theme = v) } } }
+            Label("Your data")
+            Group {
+                Line(Icons.Rounded.CloudSync, "Daily backup", if (s.backupFolder == null) "Choose a folder to switch it on" else if (s.lastBackup == 0L) "On, no backup yet" else tr("Last saved {0}", Instant.ofEpochMilli(s.lastBackup).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))), onClick = { folder.launch(null) }) {
+                    if (s.backupFolder != null) IconButton({ set { it.copy(backupFolder = null) } }) { Icon(Icons.Rounded.Close, tr("Switch off")) }
+                }
+                Line(Icons.Rounded.Save, "Save a backup now", "Everything, photos and signatures included", onClick = { save.launch("Route Me Short backup.zip") })
+                Line(Icons.Rounded.Restore, "Restore a backup", onClick = { load.launch(arrayOf("*/*")) })
+                Line(Icons.Rounded.DownloadForOffline, "Offline maps", if (maps == 0) "Save one from a route's menu" else if (maps == 1) "1 saved. Tap to delete." else tr("{0} saved. Tap to delete.", maps), onClick = { if (maps > 0) ask = "maps" })
+                Line(Icons.Rounded.Info, "About", "Houtenhuiz Development Studio", onClick = { vm.open(Screen.About) })
+            }
+        }
     }
+    when (ask) {
+        "key" -> {
+            var t by remember { mutableStateOf(s.orsKey) }; val link = LocalUriHandler.current
+            AlertDialog({ ask = "" }, title = { Text("openrouteservice key", style = MaterialTheme.typography.titleLarge) }, text = {
+                Column {
+                    Text("The app works without a key. A free key from HeiGIT makes planning faster for long lists.")
+                    TextButton({ link.openUri("https://account.heigit.org/") }) { Text("Get a free key") }
+                    OutlinedTextField(t, { t = it.trim() }, label = { Text("Key") }, singleLine = true)
+                }
+            }, confirmButton = { TextButton({ set { it.copy(orsKey = t) }; ask = "" }) { Text("Save") } }, dismissButton = { TextButton({ ask = "" }) { Text("Cancel") } })
+        }
+        "maps" -> AskDialog("Delete offline maps?", "You can save them again from each route.", "Delete", { ask = "" }) { OfflineMaps.clear(context) { maps = 0 } }
+        "car" -> Two("Vehicle", "Make and model", s.vehicle, "Registration", s.reg, false, { ask = "" }) { a, b -> set { it.copy(vehicle = a, reg = b.uppercase()) } }
+        "fuel" -> Two("Fuel cost", "Litres per 100 km", num(s.litres), "Price of a litre (R)", num(s.price), true, { ask = "" }) { a, b -> set { it.copy(litres = dec(a) ?: 0.0, price = dec(b) ?: 0.0) } }
+    }
+}
+
+private fun num(d: Double?) = if (d == null || d == 0.0) "" else if (d % 1 == 0.0) "%.0f".format(Locale.US, d) else "%.2f".format(Locale.US, d).trimEnd('0')
+private fun dec(s: String) = s.replace(" ", "").replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 }
+
+@Composable
+private fun Two(title: String, l1: String, v1: String, l2: String, v2: String, number: Boolean, onClose: () -> Unit, set: (String, String) -> Unit) {
+    var a by remember { mutableStateOf(v1) }; var b by remember { mutableStateOf(v2) }
+    val k = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text)
+    AlertDialog(onClose, title = { Text(title, style = MaterialTheme.typography.titleLarge) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedTextField(a, { a = it }, label = { Text(l1) }, singleLine = true, keyboardOptions = k); OutlinedTextField(b, { b = it }, label = { Text(l2) }, singleLine = true, keyboardOptions = k) }
+    }, confirmButton = { TextButton({ set(a.trim(), b.trim()); onClose() }) { Text("Save") } }, dismissButton = { TextButton(onClose) { Text("Cancel") } })
 }
 
 @Composable
 fun LogScreen(vm: AppViewModel) {
-    val log by vm.store.log.collectAsStateWithLifecycle()
-    val context = LocalContext.current; val z = ZoneId.systemDefault()
-    val month = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH); val at = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
-    var drop by remember { mutableStateOf<LogEntry?>(null) }
-    fun km(m: Double) = "%.1f km".format(Locale.US, m / 1000)
-    Page("Km log", { vm.back() }, actions = { if (log.isNotEmpty()) IconButton({ Share.csv(context, log) }) { Icon(Icons.Rounded.Share, "Share as CSV") } }) { pad ->
-        if (log.isEmpty()) Text("Each drive between stops is added here as you navigate.", Modifier.padding(pad).padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(bottom = 32.dp)) {
-            log.sortedByDescending { it.startedAt }.groupBy { Instant.ofEpochMilli(it.startedAt).atZone(z).format(month) }.forEach { (m, l) ->
-                item { Label("$m: ${km(l.filter { !it.walking }.sumOf { it.meters })} driven") }
+    val log by vm.store.log.collectAsStateWithLifecycle(); val s by vm.store.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current; val z = ZoneId.systemDefault(); val c = MaterialTheme.colorScheme; val today = LocalDate.now()
+    fun day(e: LogEntry) = Instant.ofEpochMilli(e.startedAt).atZone(z).toLocalDate()
+    fun km(m: Double) = "%,.1f km".format(Locale.US, m / 1000)
+    val drives = log.filter { !it.walking }
+    val years = (drives.map { Logbook.year(day(it)) } + Logbook.year(today)).distinct().sortedDescending()
+    var year by remember { mutableIntStateOf(Logbook.year(today)) }; var pick by remember { mutableStateOf(false) }; var edit by remember { mutableStateOf<LogEntry?>(null) }; var odo by remember { mutableStateOf(false) }; var share by remember { mutableStateOf(false) }
+    val mine = drives.filter { Logbook.year(day(it)) == year }
+    val rows = mine.map { Drive(day(it), it.from, it.to, it.meters / 1000, it.business, it.reason) }
+    val o = s.odometer[year] ?: Odometer(); val sum = Logbook.summary(rows, o)
+    Page("Logbook", null, actions = {
+        Box { TextButton({ pick = true }) { Raw(tr("Tax year {0}", year)); Icon(Icons.Rounded.ArrowDropDown, null) }; DropdownMenu(pick, { pick = false }) { years.forEach { y -> DropdownMenuItem({ Raw(tr("Tax year {0}", y)) }, { year = y; pick = false }) } } }
+    }) { pad ->
+        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(bottom = 32.dp)) {
+            item {
+                Column(Modifier.padding(16.dp, 4.dp).fillMaxWidth().background(SignFill, RoundedCornerShape(26.dp)).padding(22.dp)) {
+                    Text("Business kilometres", color = Color(0xFFBFE6D6)); Raw(km(sum.business * 1000), color = Color.White, style = MaterialTheme.typography.displaySmall)
+                    Raw(date(Logbook.first(year).toEpochDay()) + " - " + date(Logbook.last(year).toEpochDay()), color = Color(0xFFBFE6D6), style = MaterialTheme.typography.bodyMedium)
+                    sum.share?.let { Spacer(Modifier.height(12.dp)); LinearProgressIndicator({ it.toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(8.dp), color = Color.White, trackColor = Color(0x40FFFFFF)); Spacer(Modifier.height(6.dp)); Raw(tr("{0}% of {1} this year", Math.round(it * 100), km((sum.total ?: 0.0) * 1000)), color = Color.White, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+            item {
+                Spacer(Modifier.height(12.dp))
+                Group {
+                    Line(Icons.Rounded.Speed, "Odometer", tr("1 March: {0}, end of February: {1}", num(o.open).ifBlank { tr("not filled in") }, num(o.close).ifBlank { tr("not filled in") }), onClick = { odo = true })
+                    Line(Icons.Rounded.IosShare, "Share for your tax return", "Excel or PDF, in the order SARS asks for", onClick = { share = true })
+                }
+            }
+            if (sum.problem) item { Notice("The logged kilometres are more than the odometer allows. Check the readings.", true, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp)) { odo = true } }
+            if (sum.noReason > 0) item { Notice(if (sum.noReason == 1) "1 business trip has no reason yet. SARS asks for one." else tr("{0} business trips have no reason yet. SARS asks for one.", sum.noReason), true, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp)) }
+            if (mine.isEmpty()) item { Text("Each drive between stops is added here as you navigate.", Modifier.padding(24.dp), color = c.onSurfaceVariant) }
+            mine.sortedByDescending { it.startedAt }.groupBy { day(it).withDayOfMonth(1) }.forEach { (m, l) ->
+                item { Row(Modifier.fillMaxWidth().padding(end = 24.dp), verticalAlignment = Alignment.Bottom) { Raw(Say.months[m.monthValue - 1] + " " + m.year, Modifier.weight(1f).padding(start = 24.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant); Raw(km(l.sumOf { it.meters }), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleSmall) } }
                 items(l, key = { it.id }) { e ->
-                    Line(if (e.walking) Icons.AutoMirrored.Rounded.DirectionsWalk else Icons.Rounded.DirectionsCar, "${e.from} to ${e.to}", Instant.ofEpochMilli(e.startedAt).atZone(z).format(at), onClick = { drop = e }) { Text(km(e.meters), style = TimeStyle) }
+                    Row(Modifier.fillMaxWidth().clickable { edit = e }.padding(20.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Badge(if (e.business) Icons.Rounded.Work else Icons.Rounded.Person, if (e.business) c.primary else c.onSurfaceVariant, if (e.business) c.primaryContainer else c.surfaceContainerHighest); Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Raw(tr("{0} to {1}", e.from, e.to), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Raw(listOf(date(day(e).toEpochDay()), if (!e.business) tr("Private") else e.reason.ifBlank { tr("No reason") }).joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = if (e.business && e.reason.isBlank()) c.tertiary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Raw(km(e.meters), style = MaterialTheme.typography.titleSmall)
+                    }
                 }
             }
         }
     }
-    drop?.let { e -> AskDialog("Remove this drive?", "${e.from} to ${e.to}, ${km(e.meters)}", "Remove", { drop = null }) { vm.store.removeLog(e.id) } }
+    edit?.let { e ->
+        var x by remember(e.id) { mutableStateOf(e) }; var t by remember(e.id) { mutableStateOf("%.1f".format(Locale.US, e.meters / 1000)) }
+        ModalBottomSheet({ edit = null }, sheetState = rememberModalBottomSheetState(true), containerColor = c.surfaceContainer) {
+            Column(Modifier.navigationBarsPadding().imePadding().padding(bottom = 18.dp)) {
+                Raw(tr("{0} to {1}", e.from, e.to), Modifier.padding(20.dp, 0.dp, 20.dp, 8.dp), style = MaterialTheme.typography.titleLarge)
+                Choice(listOf(true to "Business", false to "Private"), x.business) { x = x.copy(business = it) }
+                if (x.business) Edit("Reason for the trip", e.reason, androidx.compose.ui.text.input.KeyboardCapitalization.Sentences) { x = x.copy(reason = it) }
+                Edit("Kilometres", t, type = KeyboardType.Decimal) { t = it }
+                Text("Driving between home and your usual workplace counts as private for SARS.", Modifier.padding(20.dp, 6.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                Row(Modifier.padding(20.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Cta("Delete", Modifier.weight(1f), soft = true) { vm.store.removeLog(e.id); edit = null }
+                    Cta("Save", Modifier.weight(1f)) { vm.store.putLog(x.copy(reason = x.reason.trim(), meters = dec(t)?.let { it * 1000 } ?: e.meters)); edit = null }
+                }
+            }
+        }
+    }
+    if (odo) Two("Odometer", "Reading on 1 March (km)", num(o.open), "Reading at the end of February (km)", num(o.close), true, { odo = false }) { a, b -> vm.store.editSettings { it.copy(odometer = it.odometer + (year to Odometer(dec(a), dec(b)))) } }
+    if (share) AlertDialog({ share = false }, title = { Text("Share the logbook", style = MaterialTheme.typography.titleLarge) }, text = { Text("Check it before you send it to SARS. Private trips are left out.") },
+        confirmButton = { TextButton({ share = false; Share.logbook(context, year, rows, o, s.vehicle, s.reg) }) { Raw("Excel") } }, dismissButton = { Row { TextButton({ share = false }) { Text("Cancel") }; TextButton({ share = false; Share.logbookPdf(context, year, rows, o, s.vehicle, s.reg) }) { Raw("PDF") } } })
 }
 
 @Composable
@@ -110,15 +220,15 @@ fun PlacesScreen(vm: AppViewModel) {
     Page("Saved places", { vm.back() }) { pad ->
         if (places.isEmpty()) Text("Places you save or correct show up here, and first when you search.", Modifier.padding(pad).padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         else LazyColumn(Modifier.padding(pad)) {
-            items(places.sortedBy { it.name.lowercase() }, key = { it.id }) { p -> Line(Icons.Rounded.Bookmark, p.name, listOf(p.address, p.contact, p.phone).filter { it.isNotBlank() }.joinToString("  ·  "), onClick = { edit = p }) }
+            items(places.sortedBy { it.name.lowercase() }, key = { it.id }) { p -> Line(Icons.Rounded.Bookmark, p.name, raw = true, tint = MaterialTheme.colorScheme.primary, value = listOf(p.address, p.contact, p.phone).filter { it.isNotBlank() }.joinToString("  ·  "), onClick = { edit = p }) }
         }
     }
     edit?.let { p ->
-        ModalBottomSheet({ edit = null }, sheetState = rememberModalBottomSheetState(true)) {
+        ModalBottomSheet({ edit = null }, sheetState = rememberModalBottomSheetState(true), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
             var x by remember { mutableStateOf(p) }
             Column(Modifier.navigationBarsPadding().imePadding().padding(bottom = 20.dp)) {
                 Edit("Name", p.name) { x = x.copy(name = it) }; Edit("Contact person", p.contact) { x = x.copy(contact = it) }
-                Edit("Phone", p.phone, type = KeyboardType.Phone) { x = x.copy(phone = it) }; Edit("Note", p.note, lines = 4) { x = x.copy(note = it) }
+                Edit("Phone", p.phone, type = KeyboardType.Phone) { x = x.copy(phone = it) }; Edit("Email", p.email, type = KeyboardType.Email) { x = x.copy(email = it.trim()) }; Edit("Note", p.note, lines = 4) { x = x.copy(note = it) }
                 Row(Modifier.padding(20.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton({ vm.store.removePlace(p.id); edit = null }, Modifier.weight(1f).height(50.dp)) { Text("Delete") }
                     Button({ vm.store.putPlace(x.copy(name = x.name.ifBlank { p.name })); edit = null }, Modifier.weight(1f).height(50.dp)) { Text("Save") }
@@ -133,7 +243,7 @@ fun AboutScreen(vm: AppViewModel) {
     val context = LocalContext.current; val link = LocalUriHandler.current; val soft = MaterialTheme.colorScheme.onSurfaceVariant
     Page("About", { vm.back() }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            Column(Modifier.padding(20.dp)) { Text("Route Me Short", style = MaterialTheme.typography.headlineMedium); Text("Version ${BuildConfig.VERSION_NAME}", color = soft) }
+            Column(Modifier.padding(20.dp)) { Text("Route Me Short", style = MaterialTheme.typography.headlineMedium); Raw("Version ${BuildConfig.VERSION_NAME}", color = soft) }
             Row(Modifier.padding(20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.studio_logo), "Houtenhuiz Development Studio logo", Modifier.size(72.dp)); Spacer(Modifier.width(18.dp))
                 Column { Text("Developed by"); Text("Houtenhuiz Development Studio", style = MaterialTheme.typography.titleMedium); Text("Bloemfontein, South Africa", color = soft) }
@@ -145,9 +255,11 @@ fun AboutScreen(vm: AppViewModel) {
             Line(Icons.Rounded.EditLocationAlt, "Fix the map", "Report a wrong or missing road", onClick = { link.openUri("https://www.openstreetmap.org/fixthemap") })
             Line(Icons.Rounded.Route, "Routing by FOSSGIS and openrouteservice", "OSRM servers of FOSSGIS e.V., and © openrouteservice.org by HeiGIT", onClick = { link.openUri("https://routing.openstreetmap.de/about.html") })
             Line(Icons.Rounded.Search, "Address search by Photon", "Run by komoot", onClick = { link.openUri("https://photon.komoot.io") })
+            Line(Icons.Rounded.Thunderstorm, "Weather by Open-Meteo", "Forecast data, CC BY 4.0", onClick = { link.openUri("https://open-meteo.com") })
+            Line(Icons.Rounded.Warning, "Official weather warnings", "South African Weather Service", onClick = { link.openUri("https://www.weathersa.co.za") })
             Line(Icons.Rounded.Layers, "Map by OpenFreeMap and MapLibre", "© OpenMapTiles", onClick = { link.openUri("https://openfreemap.org") })
             Label("Good to know")
-            Text("Follow road signs and the law first. Map data can be wrong or out of date. Your routes stay on this phone; addresses and coordinates are sent to the services above to find places and plan routes.", Modifier.padding(horizontal = 20.dp), color = soft)
+            Text("Follow road signs and the law first. Map data and weather forecasts can be wrong or out of date. Your routes stay on this phone; addresses and coordinates are sent to the services above to find places and plan routes.", Modifier.padding(horizontal = 20.dp), color = soft)
         }
     }
 }

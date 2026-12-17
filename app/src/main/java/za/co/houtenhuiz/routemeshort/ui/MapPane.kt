@@ -6,7 +6,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -63,6 +63,9 @@ fun MapPane(
     center: LatLng? = null,
     zoom: Double = 15.0,
     padding: Int = 44,
+    /** Part of the map that something else covers. */
+    topCover: Dp = 0.dp,
+    bottomCover: Dp = 0.dp,
     onTap: ((String) -> Unit)? = null,
     onLongPress: ((LatLng) -> Unit)? = null,
     onMove: ((LatLng) -> Unit)? = null,
@@ -72,6 +75,7 @@ fun MapPane(
     val route = if (dark) AColor.rgb(92, 201, 160) else AColor.rgb(0, 105, 75)
     val edge = if (dark) AColor.BLACK else AColor.WHITE
     val pad = with(LocalDensity.current) { padding.dp.roundToPx() }
+    val top = with(LocalDensity.current) { topCover.roundToPx() }; val low = with(LocalDensity.current) { bottomCover.roundToPx() }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val tap by rememberUpdatedState(onTap); val press by rememberUpdatedState(onLongPress); val moved by rememberUpdatedState(onMove)
@@ -149,7 +153,7 @@ fun MapPane(
         val all = (markers.map { it.pos } + line).ifEmpty { listOfNotNull(here) }.map { MLatLng(it.lat, it.lng) }
         view.post {
             runCatching {
-                if (all.distinct().size >= 2) m.animateCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(all).build(), pad), 500)
+                if (all.distinct().size >= 2) m.animateCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(all).build(), pad, pad + top, pad, pad + low), 500)
                 else all.firstOrNull()?.let { m.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 13.0), 500) }
             }
         }
@@ -167,13 +171,13 @@ fun MapPane(
                 if (o.x < -rad || o.y < -rad || o.x > size.width + rad || o.y > size.height + rad) continue
                 val c = Offset(o.x, o.y)
                 drawCircle(Color(edge), rad + 2.dp.toPx(), c); drawCircle(Color(k.color), rad, c)
-                val t = text.measure(k.label, TextStyle(fontFamily = Sign, fontSize = if (k.label.length > 2) 12.sp else 16.sp, color = Color(k.text)))
+                val t = text.measure(k.label, TextStyle(fontFamily = Sign, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = if (k.label.length > 2) 12.sp else 16.sp, color = Color(k.text)))
                 drawText(t, topLeft = Offset(c.x - t.size.width / 2f, c.y - t.size.height / 2f))
             }
         }
-        Text(
+        Raw(
             "© OpenStreetMap contributors · OpenFreeMap", fontSize = 10.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.align(Alignment.BottomEnd).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)).padding(horizontal = 5.dp, vertical = 2.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = bottomCover).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)).padding(horizontal = 5.dp, vertical = 2.dp),
         )
     }
 }

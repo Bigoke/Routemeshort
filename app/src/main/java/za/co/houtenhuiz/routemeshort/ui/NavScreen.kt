@@ -4,19 +4,20 @@ import android.app.Activity
 import android.graphics.Color as AColor
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -28,6 +29,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,7 +37,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import za.co.houtenhuiz.routemeshort.AppViewModel
+import za.co.houtenhuiz.routemeshort.Screen
 import za.co.houtenhuiz.routemeshort.core.*
+import za.co.houtenhuiz.routemeshort.data.Kind
+import za.co.houtenhuiz.routemeshort.data.Prompt
 import za.co.houtenhuiz.routemeshort.data.ThemeMode
 import za.co.houtenhuiz.routemeshort.nav.NavSession
 import za.co.houtenhuiz.routemeshort.nav.NavState
@@ -48,7 +53,7 @@ private val Amber = Color(0xFFFFB27A)
 private val hm = DateTimeFormatter.ofPattern("HH:mm")
 private fun clock(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(hm)
 
-/** White on black. While driving: an arrow, a distance and the arrival time. Nothing else. */
+/** White on black. While driving: an arrow, a distance, the street and the arrival time. */
 @Composable
 fun NavScreen(vm: AppViewModel, st: NavState, onLeave: () -> Unit) {
     val trips by vm.store.trips.collectAsStateWithLifecycle()
@@ -66,11 +71,13 @@ fun NavScreen(vm: AppViewModel, st: NavState, onLeave: () -> Unit) {
     }
     BackHandler { if (panel) panel = false else onLeave() }
     AppTheme(ThemeMode.DARK) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            if (stop != null) when {
-                st.arrived -> Arrived(vm, st, stop, onLeave)
-                panel -> Panel(vm, st, stop, { panel = false }, onLeave)
-                else -> Drive(st, settings.showStreet) { panel = true }
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                if (stop != null) when {
+                    st.arrived -> Arrived(vm, st, stop, onLeave)
+                    panel -> Panel(vm, st, stop, { panel = false }, onLeave)
+                    else -> Drive(st, settings.showStreet) { panel = true }
+                }
             }
         }
     }
@@ -84,80 +91,99 @@ private fun Drive(st: NavState, street: Boolean, onOpen: () -> Unit) {
         Modifier.fillMaxSize().pointerInput(Unit) {
             var sum = 0f
             detectVerticalDragGestures(onDragStart = { sum = 0f }) { _, d -> sum += d; if (sum < -120) { sum = 0f; onOpen() } }
-        }.clickable(source, null, onClickLabel = "Show map and options") { onOpen() }.safeDrawingPadding().padding(24.dp, 16.dp),
+        }.clickable(source, null, onClickLabel = tr("Show map and options")) { onOpen() }.safeDrawingPadding().padding(24.dp, 14.dp),
     ) {
         val wide = maxWidth > maxHeight
-        val arrow = if (wide) maxHeight * 0.72f else minOf(maxWidth * 0.78f, maxHeight * 0.44f)
+        val arrow = if (wide) maxHeight * 0.62f else minOf(maxWidth * 0.74f, maxHeight * 0.4f)
         val words = when { p == null && st.offline -> "No signal"; p == null -> "Finding route"; p.offRoute -> "New route"; else -> null }
         val figure = @Composable {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(words ?: Fmt.nav(p!!.toTurn), color = Color.White, fontFamily = Sign, fontSize = if (words != null) 44.sp else 104.sp, lineHeight = if (words != null) 52.sp else 112.sp, maxLines = 1, textAlign = TextAlign.Center)
-                if (street && !p?.street.isNullOrBlank()) Text(p!!.street, color = Soft, fontSize = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Raw(words?.let { tr(it) } ?: if (p!!.toTurn < 20) tr("Now") else Fmt.nav(p.toTurn), fontWeight = FontWeight.ExtraBold, fontSize = if (words != null) 42.sp else 98.sp, lineHeight = if (words != null) 52.sp else 104.sp, maxLines = 1, textAlign = TextAlign.Center)
+                if (street && words == null && p!!.street.isNotBlank()) Raw(p.street, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }
         }
-        val pic = @Composable { TurnArrow(p?.turn ?: Turn.STRAIGHT, p?.exit ?: 0, if (p == null) Color(0xFF5A5A5A) else Color.White, Modifier.size(arrow)) }
-        if (wide) Row(Modifier.fillMaxSize().padding(bottom = 36.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) { pic(); figure() }
-        else Column(Modifier.fillMaxSize().padding(bottom = 40.dp), Arrangement.Center, Alignment.CenterHorizontally) { pic(); Spacer(Modifier.height(20.dp)); figure() }
+        val pic = @Composable {
+            AnimatedContent((p?.turn ?: Turn.STRAIGHT) to (p?.exit ?: 0), transitionSpec = { (fadeIn(tween(220)) + scaleIn(tween(220), 0.85f)) togetherWith fadeOut(tween(90)) }, label = "arrow") { (t, e) -> TurnArrow(t, e, if (p == null) Color(0xFF5A5A5A) else Color.White, Modifier.size(arrow)) }
+        }
+        if (street && p != null && p.road.isNotBlank()) Raw(p.road, Modifier.align(Alignment.TopCenter), color = Soft, fontSize = 20.sp, lineHeight = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (wide) Row(Modifier.fillMaxSize().padding(bottom = 36.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) { pic(); Box(Modifier.widthIn(max = maxWidth * 0.5f)) { figure() } }
+        else Column(Modifier.fillMaxSize().padding(bottom = 60.dp, top = 26.dp), Arrangement.Center, Alignment.CenterHorizontally) { pic(); Spacer(Modifier.height(16.dp)); figure() }
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-            st.late?.let { Text(it, color = Amber, fontSize = 18.sp, textAlign = TextAlign.Center) }
-            Text(st.arriveAt?.let { "Arrive ${clock(it)}" } ?: "Stop ${st.number} of ${st.count}", color = Soft, fontFamily = Sign, fontSize = 30.sp)
+            (st.late ?: st.weather)?.let { Raw(it, color = Amber, fontSize = 18.sp, lineHeight = 24.sp, textAlign = TextAlign.Center, maxLines = 2) }
+            Raw(st.arriveAt?.let { tr("Arrive {0}", clock(it)) } ?: tr("Stop {0} of {1}", st.number, st.count), color = Soft, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 36.sp)
         }
     }
 }
 
+private val prompts = listOf(Prompt.SOUND to "Sounds", Prompt.VOICE to "Voice", Prompt.BOTH to "Both", Prompt.SILENT to "Silent")
+
 @Composable
 private fun Panel(vm: AppViewModel, st: NavState, stop: Stop, onClose: () -> Unit, onLeave: () -> Unit) {
-    val context = LocalContext.current; val settings by vm.store.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current; val settings by vm.store.settings.collectAsStateWithLifecycle(); val c = MaterialTheme.colorScheme
     var skip by remember { mutableStateOf(false) }; var end by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(c.surfaceContainer).navigationBarsPadding()) {
         MapPane(Modifier.fillMaxWidth().weight(1f), listOf(Marker(stop.id, "${st.number}", stop.pos, AColor.rgb(92, 201, 160), AColor.rgb(0, 48, 31))), st.leg?.points ?: emptyList(), st.pos, fit = st.leg ?: st.stopId, padding = 70)
-        Row(Modifier.padding(20.dp, 14.dp, 8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stop.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull("Stop ${st.number} of ${st.count}", st.progress?.let { Fmt.km(it.remaining) }, st.arriveAt?.let { "arrive ${clock(it)}" }).joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            IconButton({ vm.store.editSettings { it.copy(sound = !it.sound) } }) { Icon(if (settings.sound) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, if (settings.sound) "Turn sound off" else "Turn sound on") }
+        Column(Modifier.padding(22.dp, 16.dp, 22.dp, 8.dp)) {
+            Raw(stop.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Raw(listOfNotNull(tr("Stop {0} of {1}", st.number, st.count), st.progress?.let { Fmt.km(it.remaining) }, st.arriveAt?.let { tr("arrive {0}", clock(it)) }).joinToString("  ·  "), color = c.onSurfaceVariant)
         }
-        Button(onClose, Modifier.fillMaxWidth().padding(20.dp, 8.dp).height(56.dp)) { Icon(Icons.Rounded.Navigation, null); Spacer(Modifier.width(10.dp)); Text("Back to the arrow") }
-        Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton({ NavSession.arrive() }, Modifier.weight(1f).height(48.dp)) { Text("I'm here") }
-            OutlinedButton({ skip = true }, Modifier.weight(1f).height(48.dp)) { Text("Skip stop") }
+        st.weather?.let { Notice(it, true, Modifier.padding(16.dp, 4.dp)) }
+        Choice(prompts, settings.prompt(st.walking)) { v -> vm.store.editSettings { if (st.walking) it.copy(walkPrompt = v) else it.copy(drivePrompt = v) } }
+        Cta("Back to the arrow", Modifier.fillMaxWidth().padding(18.dp, 8.dp), Icons.Rounded.Navigation) { onClose() }
+        Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Cta("I'm here", Modifier.weight(1f), soft = true) { NavSession.arrive() }
+            Cta("Skip stop", Modifier.weight(1f), soft = true) { skip = true }
         }
-        Row(Modifier.padding(12.dp, 4.dp, 12.dp, 10.dp)) {
-            TextButton({ Share.googleMaps(context, stop.pos, st.walking) }) { Text("Google Maps") }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp, 6.dp)) {
+            TextButton({ onLeave(); vm.tab(Screen.Home); vm.open(Screen.NearbyView(Kind.FUEL)) }) { Text("Nearby") }
             TextButton(onLeave) { Text("All stops") }
-            Spacer(Modifier.weight(1f))
-            TextButton({ end = true }) { Text("End", color = MaterialTheme.colorScheme.error) }
+            TextButton({ Share.googleMaps(context, stop.pos, st.walking) }) { Raw("Google Maps") }
+            TextButton({ end = true }) { Text("End", color = c.error) }
         }
     }
-    if (skip) AskDialog("Skip ${stop.name}?", "You go straight to the next stop. You can put it back later.", "Skip", { skip = false }) { NavSession.skip() }
+    if (skip) AskDialog(tr("Skip {0}?", stop.name), "You go straight to the next stop. You can put it back later.", "Skip", { skip = false }) { NavSession.skip() }
     if (end) AskDialog("End navigation?", "Your progress is kept, so you can continue later.", "End", { end = false }) { NavSession.stop() }
 }
 
 @Composable
 private fun Arrived(vm: AppViewModel, st: NavState, s: Stop, onLeave: () -> Unit) {
-    val context = LocalContext.current
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp, 16.dp)) {
+    val context = LocalContext.current; val c = MaterialTheme.colorScheme
+    var sign by remember { mutableStateOf(false) }
+    fun set(f: (Stop) -> Stop) = vm.editStop(st.tripId, s.id, f)
+    val camera = rememberCamera(vm) { f -> set { it.copy(proof = it.proof + f) } }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 12.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Text("Stop ${st.number} of ${st.count}", color = Soft, fontSize = 18.sp)
-            Spacer(Modifier.height(6.dp))
-            Text(s.name, color = Color.White, fontSize = 38.sp, lineHeight = 44.sp, fontFamily = Sign)
-            if (s.address.isNotBlank()) Text(s.address, color = Soft, fontSize = 17.sp)
-            if (s.note.isNotBlank()) { Spacer(Modifier.height(22.dp)); Text(s.note, color = if (s.remind) Amber else Color.White, fontSize = if (s.remind) 28.sp else 20.sp, lineHeight = if (s.remind) 36.sp else 28.sp) }
-            s.custom.filter { it.value.isNotBlank() }.forEach { Spacer(Modifier.height(12.dp)); Text(it.name, color = Soft, fontSize = 15.sp); Text(it.value, color = Color.White, fontSize = 20.sp) }
-            if (s.contact.isNotBlank()) { Spacer(Modifier.height(18.dp)); Text(s.contact, color = Color.White, fontSize = 20.sp) }
-            if (s.phone.isNotBlank()) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton({ Share.call(context, s.phone) }, Modifier.height(52.dp)) { Icon(Icons.Rounded.Phone, null); Spacer(Modifier.width(8.dp)); Text("Call") }
-                OutlinedButton({ Share.whatsapp(context, s, null, st.day) }, Modifier.height(52.dp)) { Icon(Icons.AutoMirrored.Rounded.Send, null); Spacer(Modifier.width(8.dp)); Text("WhatsApp") }
+            Column(Modifier.padding(24.dp, 12.dp)) {
+                Raw(tr("Stop {0} of {1}", st.number, st.count), color = Soft, fontSize = 17.sp)
+                Raw(s.name, style = MaterialTheme.typography.displaySmall)
+                if (s.address.isNotBlank()) Raw(s.address, color = Soft, fontSize = 17.sp)
+                if (s.note.isNotBlank()) { Spacer(Modifier.height(16.dp)); Raw(s.note, color = if (s.remind) Amber else Color.White, fontWeight = if (s.remind) FontWeight.Bold else null, fontSize = if (s.remind) 27.sp else 19.sp, lineHeight = if (s.remind) 34.sp else 27.sp) }
+                s.custom.filter { it.value.isNotBlank() }.forEach { Spacer(Modifier.height(10.dp)); Raw(it.name, color = Soft, fontSize = 15.sp); Raw(it.value, fontSize = 19.sp) }
             }
-            s.photo?.let { Spacer(Modifier.height(18.dp)); StopPhoto(vm, it, Modifier.fillMaxWidth().height(220.dp)) }
+            if (s.contact.isNotBlank() || s.phone.isNotBlank()) Group {
+                Line(Icons.Rounded.Person, s.contact.ifBlank { s.phone }, s.phone.takeIf { s.contact.isNotBlank() }, raw = true) {
+                    if (s.phone.isNotBlank()) { IconButton({ Share.call(context, s.phone) }) { Icon(Icons.Rounded.Phone, tr("Call"), tint = c.primary) }; IconButton({ Share.whatsapp(context, s, null, st.day) }) { Icon(Icons.AutoMirrored.Rounded.Send, tr("WhatsApp: I have arrived"), tint = c.primary) } }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (s.ticks.isNotEmpty()) { Group { Ticks(s, ::set) }; Spacer(Modifier.height(12.dp)) }
+            Group { Parcels(vm, s, true, ::set) }
+            Spacer(Modifier.height(12.dp))
+            Group {
+                Line(Icons.Rounded.Draw, "Signature", if (s.signature != null) s.signedBy.ifBlank { tr("Signed") } else null) { FilledTonalButton({ sign = true }) { Text(if (s.signature == null) "Sign" else "Sign again") } }
+                Line(Icons.Rounded.PhotoCamera, "Photos", if (s.proof.isEmpty()) null else if (s.proof.size == 1) "1 photo" else tr("{0} photos", s.proof.size)) { FilledTonalButton(camera) { Text("Take photo") } }
+                if (s.proof.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { s.proof.forEach { StopPhoto(vm, it, Modifier.size(84.dp).clip(MaterialTheme.shapes.medium)) } }
+                if (s.signature != null || s.proof.isNotEmpty() || s.parcels.any { it.done }) Line(Icons.Rounded.Verified, "Share proof of visit", "PDF with time, place, parcels, photos and signature", tint = c.primary, onClick = { vm.store.trip(st.tripId)?.let { Share.proof(context, vm.store, it, s) } })
+            }
+            s.photo?.let { StopPhoto(vm, it, Modifier.fillMaxWidth().padding(16.dp).height(200.dp).clip(MaterialTheme.shapes.large)) }
+            Raw(tr("Planned visit: {0}", Fmt.duration(s.visitMin * 60.0)), Modifier.padding(24.dp, 14.dp), color = Soft, fontSize = 16.sp)
         }
-        Text("Planned visit: ${Fmt.duration(s.visitMin * 60.0)}", color = Soft, fontSize = 17.sp, modifier = Modifier.padding(vertical = 10.dp))
-        Button({ NavSession.done(); if (NavSession.state.value == null) vm.message = "That was the last stop. Your drives are in the km log." }, Modifier.fillMaxWidth().height(72.dp), colors = ButtonDefaults.buttonColors(Color.White, Color.Black)) {
-            Text(if (st.number < st.count) "Done, next stop" else "Done", fontSize = 24.sp, fontFamily = Sign)
+        Button({ NavSession.done(); if (NavSession.state.value == null) vm.message = "That was the last stop. Your drives are in the logbook." }, Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(68.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), colors = ButtonDefaults.buttonColors(Color.White, Color.Black)) {
+            Text(if (st.number < st.count) "Done, next stop" else "Done", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
         TextButton(onLeave, Modifier.align(Alignment.CenterHorizontally)) { Text("All stops", color = Soft) }
     }
+    if (sign) SignDialog(vm, s.signedBy.ifBlank { s.contact }, { sign = false }) { f, w -> set { it.copy(signature = f, signedBy = w) } }
 }
 
 @Composable
@@ -185,7 +211,7 @@ fun TurnArrow(turn: Turn, exit: Int, color: Color, modifier: Modifier) {
             }
         }
         if (turn == Turn.ROUNDABOUT && exit > 0) {
-            val t = measure.measure(AnnotatedString("$exit"), TextStyle(fontFamily = Sign, fontSize = (62 * u).toSp(), color = color))
+            val t = measure.measure(AnnotatedString("$exit"), TextStyle(fontFamily = Sign, fontWeight = FontWeight.ExtraBold, fontSize = (62 * u).toSp(), color = color))
             drawText(t, topLeft = Offset(98 * u - t.size.width / 2f, 98 * u - t.size.height / 2f))
         }
     }

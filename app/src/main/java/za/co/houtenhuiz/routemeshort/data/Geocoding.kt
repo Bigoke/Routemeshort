@@ -88,6 +88,13 @@ class Geocoding(private val context: Context, private val store: Store) {
         }
     } ?: emptyList()
 
+    /** The town or suburb a point is in. */
+    suspend fun town(p: LatLng): String? = runCatching {
+        pace.await()
+        JSONObject(Http.get(String.format(Locale.US, "https://photon.komoot.io/reverse?lang=en&lat=%.5f&lon=%.5f", p.lat, p.lng))).getJSONArray("features").getJSONObject(0).getJSONObject("properties")
+            .let { o -> listOf("city", "town", "village", "county").firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.isNotBlank() } } }
+    }.getOrNull()
+
     /** A hit for an exact spot, named after the nearest address when the service answers. */
     suspend fun named(p: LatLng, name: String? = null): Hit {
         val found = runCatching {

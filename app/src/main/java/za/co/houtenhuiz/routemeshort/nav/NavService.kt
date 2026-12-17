@@ -18,6 +18,7 @@ import za.co.houtenhuiz.routemeshort.R
 import za.co.houtenhuiz.routemeshort.core.Fmt
 import za.co.houtenhuiz.routemeshort.data.Locator
 import za.co.houtenhuiz.routemeshort.data.Store
+import za.co.houtenhuiz.routemeshort.ui.tr
 
 /** Keeps GPS and sounds going while the screen is off. */
 class NavService : Service() {
@@ -36,9 +37,14 @@ class NavService : Service() {
             NotificationChannel(CH, "Navigation", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) }
         )
         try {
-            ServiceCompat.startForeground(this, 1, note("Finding your position"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        } catch (e: Exception) { NavSession.stop(); stopSelf(); return START_NOT_STICKY }
-        if (NavSession.state.value == null || !Locator.allowed(this)) { stopSelf(); return START_NOT_STICKY }
+            ServiceCompat.startForeground(this, 1, note(tr("Finding your position")), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } catch (e: Exception) {
+            // Android may refuse to restart GPS in the background. The drive is kept, and opening the app continues it.
+            if (NavSession.state.value != null) NavSession.stop()
+            else if (Store.get(this).driving != null) runCatching { getSystemService(NotificationManager::class.java).notify(2, note(tr("Navigation was interrupted. Tap to continue."), false)) }
+            stopSelf(); return START_NOT_STICKY
+        }
+        if (!Locator.allowed(this) || (NavSession.state.value == null && !NavSession.resume(this))) { stopSelf(); return START_NOT_STICKY }
         if (wake == null) {
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RouteMeShort:nav").apply { acquire() }
             client.requestLocationUpdates(
@@ -51,17 +57,17 @@ class NavService : Service() {
                 }
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun text(s: NavState): String {
         val name = Store.get(this).trip(s.tripId)?.stops?.firstOrNull { it.id == s.stopId }?.name.orEmpty()
-        return if (s.arrived) "At $name" else s.progress?.let { "$name, ${Fmt.km(it.remaining)} to go" } ?: "On the way to $name"
+        return if (s.arrived) tr("At {0}", name) else s.progress?.let { tr("{0}, {1} to go", name, Fmt.km(it.remaining)) } ?: tr("On the way to {0}", name)
     }
 
-    private fun note(text: String): Notification = NotificationCompat.Builder(this, CH)
+    private fun note(text: String, running: Boolean = true): Notification = NotificationCompat.Builder(this, CH)
         .setSmallIcon(R.drawable.ic_nav).setContentTitle("Route Me Short").setContentText(text)
-        .setOngoing(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+        .setOngoing(running).setAutoCancel(!running).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_NAVIGATION)
         .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE))
         .build()
 

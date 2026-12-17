@@ -7,6 +7,8 @@ enum class Lock { NONE, FIRST, LAST, POSITION }
 enum class EndMode { LAST_STOP, RETURN, PLACE }
 
 data class CustomField(val name: String, val value: String)
+data class Tick(val text: String, val done: Boolean = false)
+data class Parcel(val code: String, val done: Boolean = false)
 
 /** Times of day are minutes after midnight, dates are epoch days, actual times are epoch milliseconds. */
 data class Stop(
@@ -33,9 +35,22 @@ data class Stop(
     val departedAt: Long? = null,
     val skipped: Boolean = false,
     val drivenMeters: Double = 0.0,
+    val email: String = "",
+    val ticks: List<Tick> = emptyList(),
+    val parcels: List<Parcel> = emptyList(),
+    /** File names of proof-of-visit pictures and the signature. */
+    val proof: List<String> = emptyList(),
+    val signature: String? = null,
+    val signedBy: String = "",
+    val arrivedPos: LatLng? = null,
 ) {
     val closed get() = departedAt != null || skipped
     val active get() = !leftOut && !skipped
+    /** A clean copy for a new trip: the plan stays, everything that happened is removed. */
+    fun fresh() = copy(
+        id = newId(), arrivedAt = null, departedAt = null, skipped = false, leftOut = false, drivenMeters = 0.0,
+        proof = emptyList(), signature = null, signedBy = "", arrivedPos = null, parcels = emptyList(), ticks = ticks.map { it.copy(done = false) },
+    )
 }
 
 data class Place(
@@ -47,6 +62,7 @@ data class Place(
     val phone: String = "",
     val note: String = "",
     val uses: Int = 1,
+    val email: String = "",
 )
 
 data class LegCost(val seconds: Double, val meters: Double, val estimated: Boolean = false)
@@ -67,6 +83,9 @@ data class Trip(
     /** Days (epoch day) whose order is up to date. */
     val optimised: Set<Long> = emptySet(),
     val startedAt: Map<Long, Long> = emptyMap(),
+    val repeat: Repeat? = null,
+    /** Trips made by the same repeating route share this. */
+    val series: String? = null,
 ) {
     fun dayOf(s: Stop) = s.date ?: date
     fun days(): List<Long> = stops.map { dayOf(it) }.distinct().sorted().ifEmpty { listOf(date) }

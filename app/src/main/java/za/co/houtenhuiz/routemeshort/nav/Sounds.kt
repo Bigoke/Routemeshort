@@ -17,6 +17,7 @@ import android.speech.tts.UtteranceProgressListener
 import za.co.houtenhuiz.routemeshort.core.Alert
 import za.co.houtenhuiz.routemeshort.core.NavProgress
 import za.co.houtenhuiz.routemeshort.core.Turn
+import za.co.houtenhuiz.routemeshort.data.Prompt
 import za.co.houtenhuiz.routemeshort.data.Settings
 import za.co.houtenhuiz.routemeshort.data.Voice
 import java.util.Locale
@@ -26,7 +27,10 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** Soft chimes made in code, short spoken phrases and vibration. Music is lowered while they play. */
-class Sounds(context: Context, private val settings: () -> Settings) {
+class Sounds(context: Context, private val walking: Boolean, private val settings: () -> Settings) {
+    private val prompt get() = settings().prompt(walking)
+    private val speaks get() = prompt == Prompt.VOICE || prompt == Prompt.BOTH
+    private val rings get() = prompt == Prompt.SOUND || prompt == Prompt.BOTH
     private val audio = context.getSystemService(AudioManager::class.java)
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(VibratorManager::class.java)?.defaultVibrator
     else @Suppress("DEPRECATION") context.getSystemService(Vibrator::class.java)
@@ -36,10 +40,14 @@ class Sounds(context: Context, private val settings: () -> Settings) {
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).build()
     private var ready = false
-    private val tts: TextToSpeech? = if (settings().voice == Voice.OFF) null else TextToSpeech(context) { s -> ready = s == TextToSpeech.SUCCESS; if (ready) prepare() }
+    // Always loaded, so the voice can be switched on halfway through a drive
+    private val tts: TextToSpeech? = TextToSpeech(context) { s -> ready = s == TextToSpeech.SUCCESS; if (ready) prepare(); waiting?.let { w -> waiting = null; say(w) } }
+    private var waiting: String? = null
+    private var language: Voice? = null
     private val release = Runnable { audio.abandonAudioFocusRequest(focus) }
 
     private fun prepare() {
+        language = settings().voice
         tts?.setAudioAttributes(attrs)
         val want = if (settings().voice == Voice.AFRIKAANS) Locale("af", "ZA") else Locale("en", "ZA")
         val r = tts?.setLanguage(want) ?: return
@@ -59,23 +67,29 @@ class Sounds(context: Context, private val settings: () -> Settings) {
             Alert.ARRIVED -> chime(659.0 to 0.0, 784.0 to 0.16, 1047.0 to 0.32)
         }
         buzz(when (a) { Alert.FAR -> longArrayOf(0, 60); Alert.NEAR -> longArrayOf(0, 120); Alert.TURN -> longArrayOf(0, 160, 110, 160); Alert.ARRIVED -> longArrayOf(0, 400) })
-        say(Phrases.forAlert(a, p, settings().voice))
+        say(Phrases.forAlert(a, p, settings().voice, settings().showStreet))
     }
 
     /** A falling tone that sounds clearly different from the turn chimes. */
     fun offRoute() { chime(523.0 to 0.0, 392.0 to 0.18); buzz(longArrayOf(0, 80, 80, 80, 80, 80)); say(if (settings().voice == Voice.AFRIKAANS) "Nuwe roete" else "New route") }
-    fun late() { chime(440.0 to 0.0, 440.0 to 0.25) }
+    /** Late for an appointment, or bad weather ahead. */
+    fun warn(text: String) { chime(440.0 to 0.0, 440.0 to 0.25); say(text) }
+
+    /** Lets the user hear what the current choice sounds like. */
+    fun example() = alert(Alert.NEAR, NavProgress(Turn.RIGHT, 0, "Zastron Street", 300.0, 1000.0, 60.0, false, false, emptyList()))
 
     private fun buzz(p: LongArray) { if (settings().vibrate) vibrator?.vibrate(VibrationEffect.createWaveform(p, -1)) }
 
     private fun say(text: String?) {
-        if (text == null || !ready || !settings().sound) return
+        if (text == null || !speaks) return
+        if (!ready) { waiting = text; return }
+        if (language != settings().voice) prepare()
         main.removeCallbacks(release)
-        main.postDelayed({ audio.requestAudioFocus(focus); tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nav") }, 600)
+        main.postDelayed({ audio.requestAudioFocus(focus); tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nav") }, if (rings) 600 else 0)
     }
 
     private fun chime(vararg notes: Pair<Double, Double>) {
-        if (!settings().sound) return
+        if (!rings) return
         val rate = 44100
         val len = ((notes.maxOf { it.second } + 0.55) * rate).toInt()
         val mix = DoubleArray(len)
@@ -97,7 +111,7 @@ class Sounds(context: Context, private val settings: () -> Settings) {
             track.write(pcm, 0, len); track.play()
             val ms = len * 1000L / rate
             main.postDelayed({ track.release() }, ms + 300)
-            main.postDelayed(release, ms + if (ready) 2500 else 100)
+            main.postDelayed(release, ms + if (speaks) 4000 else 100)
         }
     }
 
@@ -105,19 +119,19 @@ class Sounds(context: Context, private val settings: () -> Settings) {
 }
 
 object Phrases {
-    fun forAlert(a: Alert, p: NavProgress, v: Voice): String? {
-        if (v == Voice.OFF) return null
+    fun forAlert(a: Alert, p: NavProgress, v: Voice, street: Boolean = false): String? {
         val af = v == Voice.AFRIKAANS
         if (a == Alert.ARRIVED) return if (af) "Jy het aangekom" else "You have arrived"
         val what = turn(p.turn, p.exit, af) ?: return null
-        if (a == Alert.TURN) return what
+        val onto = if (street && p.street.isNotBlank() && a != Alert.FAR) (if (af) ", in " else ", into ") + p.street else ""
+        if (a == Alert.TURN) return what + onto
         val m = p.toTurn
         val d = when {
             m >= 950 && af -> "%.1f kilometer".format(Locale.US, m / 1000).replace(".0", "").replace(".", " komma ")
             m >= 950 -> "%.1f kilometres".format(Locale.US, m / 1000).replace(".0", "").replace("1 kilometres", "1 kilometre")
             else -> "${(Math.round(m / 50) * 50).coerceAtLeast(if (m < 40) 30 else 50)} " + if (af) "meter" else "metres"
         }
-        return if (af) "$what oor $d" else "$what in $d"
+        return (if (af) "$what oor $d" else "$what in $d") + onto
     }
 
     private fun turn(t: Turn, exit: Int, af: Boolean): String? = when (t) {

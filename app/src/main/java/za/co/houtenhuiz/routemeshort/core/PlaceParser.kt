@@ -50,7 +50,10 @@ object PlaceParser {
     /** A leading house number, such as "12" or "12A" in "12A Church Street". */
     fun houseNumber(q: String): String? = Regex("""^\s*(\d{1,5}[A-Za-z]?)\b(?!\s*(?:st|nd|rd|th|de|ste)\b)(?=\s+\p{L})""").find(q)?.groupValues?.get(1)
 
-    data class Line(val address: String, val name: String, val phone: String)
+    data class Line(
+        val address: String, val name: String, val phone: String, val contact: String = "", val email: String = "",
+        val visit: Int? = null, val from: Int? = null, val to: Int? = null, val note: String = "",
+    )
 
     /** One stop per line. Optional extra columns split by | or tab: address | name | phone */
     fun lines(text: String): List<Line> = text.lines().mapNotNull { raw ->

@@ -13,6 +13,11 @@ import kotlinx.coroutines.*
 import za.co.houtenhuiz.routemeshort.core.*
 import za.co.houtenhuiz.routemeshort.data.*
 import za.co.houtenhuiz.routemeshort.nav.NavSession
+import za.co.houtenhuiz.routemeshort.sys.Backup
+import za.co.houtenhuiz.routemeshort.sys.DailyWork
+import za.co.houtenhuiz.routemeshort.ui.Lang
+import za.co.houtenhuiz.routemeshort.ui.stops
+import za.co.houtenhuiz.routemeshort.ui.tr
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
@@ -27,6 +32,7 @@ sealed interface Screen {
     data class StopView(val tripId: String, val stopId: String) : Screen
     /** Move a pin. stopId null = pick a new spot for the target. */
     data class Pin(val tripId: String?, val stopId: String?, val target: Purpose, val at: LatLng?) : Screen
+    data class NearbyView(val kind: Kind) : Screen
     data object SettingsView : Screen
     data object LogView : Screen
     data object PlacesView : Screen
@@ -41,6 +47,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val stack = mutableStateListOf<Screen>(Screen.Home)
     val screen get() = stack.last()
     fun open(s: Screen) { stack += s }
+    fun tab(s: Screen) { stack.clear(); stack += s }
+
+    init {
+        Lang.use(store.settings.value.lang)
+        Repeats.due(store.trips.value, LocalDate.now()).forEach { store.putTrip(it) }
+        DailyWork.plan(app)
+        // Catches up when the phone was off or asleep at backup time
+        if (store.settings.value.backupFolder != null && System.currentTimeMillis() - store.settings.value.lastBackup > 24 * 3600_000L) viewModelScope.launch(Dispatchers.IO) { Backup.run(app) }
+    }
     fun back() {
         if (stack.size <= 1) return
         val s = stack.removeAt(stack.size - 1)
@@ -57,29 +72,91 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var work: Job? = null
     private var refresh: Job? = null
 
-    fun locate() = viewModelScope.launch { here = Locator.last(getApplication()) ?: here; here = Locator.now(getApplication()) ?: here }
+    fun locate() = viewModelScope.launch { here = Locator.last(getApplication()) ?: here; here = Locator.now(getApplication()) ?: here; here?.let { p -> geocoding.town(p)?.let { town = it } } }
+
+    // ---- weather
+
+    class Local(val hour: Hour, val alarm: Alarm?)
+    class Sky(val at: Map<String, Hour>, val alarms: List<Alarm>)
+    private val weather = WeatherService()
+    var town by mutableStateOf<String?>(null); private set
+    var local by mutableStateOf<Local?>(null); private set
+
+    /** Now and the next six hours where the phone is. */
+    suspend fun weatherHere() {
+        val p = here ?: return
+        if (!store.settings.value.weather) { local = null; return }
+        val f = withContext(Dispatchers.IO) { weather.forecasts(listOf(p)) }.first() ?: return
+        val now = System.currentTimeMillis() / 1000
+        local = Local(f.at(now) ?: return, Weather.alarms((0..6).map { k -> (now + k * 3600).let { Weather.Spot("", p, it) to f.at(it) } }).firstOrNull())
+    }
+
+    suspend fun weatherFor(t: Trip, day: Long, plan: DayTimeline): Sky? {
+        if (!store.settings.value.weather || plan.rows.isEmpty() || day < LocalDate.now().toEpochDay()) return null
+        val lines = withContext(Dispatchers.IO) { store.route(t.id, day) }?.let { r -> r.legs.mapIndexed { i, l -> r.ids[i + 1] to l.points }.toMap() } ?: emptyMap()
+        val spots = Weather.spots(plan, NavSession.dayStart(day) / 1000, lines)
+        val f = withContext(Dispatchers.IO) { weather.forecasts(spots.map { it.pos }) }
+        val both = spots.mapIndexed { i, s -> s to f[i]?.at(s.at) }
+        val byPos = both.associate { (s, h) -> s.pos to h }
+        return Sky(plan.rows.mapNotNull { r -> byPos[r.stop.pos]?.let { r.stop.id to it } }.toMap(), Weather.alarms(both))
+    }
+
+    // ---- nearby
+
+    /** Adds a place from the Nearby list: as the very next stop, or at the end to be optimised. */
+    fun addNearby(s: Spot, next: Boolean, name: String? = null) {
+        val today = LocalDate.now().toEpochDay()
+        val nav = NavSession.state.value
+        val id = nav?.tripId ?: (stack.lastOrNull { it is Screen.TripView } as? Screen.TripView)?.id
+            ?: store.trips.value.filter { t -> today in t.days() && t.stopsOn(today).any { !it.closed } }.maxByOrNull { it.startedAt.size }?.id
+        val stop = Stop(name = s.name, address = s.address.ifBlank { tr(s.type) }, pos = s.pos, visitMin = 10, phone = s.phone)
+        if (id == null) {
+            val t = Trip(name = name ?: s.name, date = today, departMin = LocalTime.now().let { it.hour * 60 + it.minute }, start = here?.let { Place(name = tr("My location"), pos = it) }, stops = listOf(stop), optimised = setOf(today))
+            store.putTrip(t); stack.clear(); stack += Screen.Home; open(Screen.TripView(t.id)); refreshRoute(t.id, today)
+            return
+        }
+        val day = nav?.day ?: today
+        store.editTrip(id) { t ->
+            val i = t.stops.indexOfFirst { t.dayOf(it) == day && !it.closed && it.arrivedAt == null }
+            val x = stop.copy(date = day.takeIf { it != t.date })
+            if (next && i >= 0) t.copy(stops = t.stops.take(i) + x + t.stops.drop(i)) else t.copy(stops = t.stops + x, optimised = t.optimised - day)
+        }
+        if (next) { NavSession.refresh(); refreshRoute(id, day) }
+        if (screen !is Screen.TripView || (screen as Screen.TripView).id != id) { stack.clear(); stack += Screen.Home; open(Screen.TripView(id)) }
+    }
+
+    /** Reads an Excel or CSV file into lines for the paste list. */
+    suspend fun readSheet(uri: Uri): List<PlaceParser.Line> = withContext(Dispatchers.IO) {
+        runCatching { SheetReader.lines(SheetReader.read(getApplication<Application>().contentResolver.openInputStream(uri)!!.use { it.readBytes() })) }.getOrDefault(emptyList())
+    }
+
+    fun editStop(tripId: String, stopId: String, f: (Stop) -> Stop) { store.trip(tripId)?.stops?.firstOrNull { it.id == stopId }?.let { saveStop(tripId, f(it)) } }
+
+    suspend fun saveBitmap(b: android.graphics.Bitmap): String = withContext(Dispatchers.IO) { val n = "sign-" + newId() + ".png"; File(store.photos, n).outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; n }
 
     // ---- trips
 
-    fun newTrip(): Trip {
+    fun suggestedDay(): Long = LocalDate.now().plusDays(if (LocalTime.now().hour >= 17) 1 else 0).toEpochDay()
+
+    fun newTrip(name: String = "", mode: TravelMode = TravelMode.DRIVE, on: Long = suggestedDay()): Trip {
         val now = LocalTime.now(); val today = LocalDate.now()
-        val late = now.hour >= 17
+        val late = on != today.toEpochDay()
         val depart = if (late || now.hour < 7) 8 * 60 else ((now.hour * 60 + now.minute + 14) / 15 * 15)
-        val day = if (late) today.plusDays(1) else today
+        val day = LocalDate.ofEpochDay(on)
         val home = store.settings.value.home
         val t = Trip(
-            name = "Route " + day.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")), date = day.toEpochDay(), departMin = depart,
+            mode = mode, name = name.ifBlank { tr("Route") + " " + day.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) }, date = day.toEpochDay(), departMin = depart,
             start = home, endMode = if (home != null) EndMode.RETURN else EndMode.LAST_STOP,
         )
         store.putTrip(t)
         return t
     }
 
-    fun createTrip() { val t = newTrip(); open(Screen.TripView(t.id)); open(Screen.Add(t.id, Purpose.STOP)) }
+    fun createTrip(name: String, mode: TravelMode, day: Long) { val t = newTrip(name, mode, day); open(Screen.TripView(t.id)); open(Screen.Add(t.id, Purpose.STOP)) }
 
     fun duplicate(t: Trip) {
-        val stops = t.stops.map { s -> s.copy(id = newId(), date = null, arrivedAt = null, departedAt = null, skipped = false, leftOut = false, drivenMeters = 0.0) }
-        val c = t.copy(id = newId(), name = t.name.removeSuffix(" (copy)") + " (copy)", date = LocalDate.now().toEpochDay(), stops = stops, legs = emptyMap(), optimised = emptySet(), startedAt = emptyMap())
+        val copies = t.stops.map { s -> s.fresh().copy(date = null) }
+        val c = t.copy(id = newId(), name = t.name, date = LocalDate.now().toEpochDay(), stops = copies, legs = emptyMap(), optimised = emptySet(), startedAt = emptyMap(), repeat = null, series = null)
         store.putTrip(c); open(Screen.TripView(c.id))
     }
 
@@ -101,7 +178,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- stops
 
-    fun pick(tripId: String?, target: Purpose, h: Hit, name: String = "", phone: String = "") {
+    fun pick(tripId: String?, target: Purpose, h: Hit, line: PlaceParser.Line? = null) {
+        val name = line?.name.orEmpty(); val phone = line?.phone.orEmpty()
         val place = h.saved ?: Place(name = h.name, address = h.address, pos = h.pos)
         when (target) {
             Purpose.HOME -> store.editSettings { it.copy(home = place.copy(id = newId())) }
@@ -111,8 +189,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val s = Stop(
                     name = name.ifBlank { h.name },
                     address = if (name.isBlank()) h.address else listOf(h.name, h.address).filter { it.isNotBlank() }.joinToString(", "),
-                    pos = h.pos, approx = h.approx, visitMin = store.settings.value.defaultVisit,
-                    contact = h.saved?.contact.orEmpty(), phone = phone.ifBlank { h.saved?.phone.orEmpty() }, note = h.saved?.note.orEmpty(),
+                    pos = h.pos, approx = h.approx, visitMin = line?.visit ?: History.usual(History.at(store.visits.value, name.ifBlank { h.name }, h.pos)) ?: store.settings.value.defaultVisit,
+                    from = line?.from, to = line?.to,
+                    contact = line?.contact.orEmpty().ifBlank { h.saved?.contact.orEmpty() }, email = line?.email.orEmpty().ifBlank { h.saved?.email.orEmpty() }, phone = phone.ifBlank { h.saved?.phone.orEmpty() }, note = line?.note.orEmpty().ifBlank { h.saved?.note.orEmpty() },
                 )
                 store.editTrip(tripId!!) { t -> t.copy(stops = t.stops + s, optimised = t.optimised - t.date) }
                 h.saved?.let { store.remember(it) }
@@ -136,7 +215,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         // A corrected pin is worth remembering for next time
-        if (moved) store.remember(Place(name = s.name, address = s.address, pos = s.pos, contact = s.contact, phone = s.phone, note = s.note))
+        if (moved) store.remember(Place(name = s.name, address = s.address, pos = s.pos, contact = s.contact, phone = s.phone, note = s.note, email = s.email))
     }
 
     fun removeStop(tripId: String, stopId: String) {
@@ -194,7 +273,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val p = Locator.now(getApplication())
             if (p == null) { message = "Choose a start point, or allow location so the app can use where you are."; return }
             val h = geocoding.named(p)
-            store.editTrip(id) { it.copy(start = Place(name = "My location", address = listOf(h.name, h.address).filter { s -> s.isNotBlank() }.joinToString(", "), pos = p)) }
+            store.editTrip(id) { it.copy(start = Place(name = tr("My location"), address = listOf(h.name, h.address).filter { s -> s.isNotBlank() }.joinToString(", "), pos = p)) }
             t = store.trip(id)!!
         }
         val nowSec = (System.currentTimeMillis() - NavSession.dayStart(day)) / 1000.0
@@ -209,7 +288,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else -> t.departMin * 60.0
         }
         val end = t.endPos()
-        busyText = "Getting travel times for " + if (open.size == 1) "1 stop" else "${open.size} stops"
+        busyText = tr("Getting travel times for {0}", stops(open.size))
         val points = listOf(from) + open.map { it.pos } + listOfNotNull(end)
         val table = withContext(Dispatchers.IO) { routing.table(points, t.mode == TravelMode.WALK) { viewModelScope.launch { if (busy != null) busy = it * 0.6f } } }
         busyText = "Finding the best order"; busy = 0.65f
@@ -240,11 +319,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         NavSession.refresh()
         val notes = ArrayList<String>()
-        if (table.estimated) notes += "No connection to the routing service, so times are rough estimates."
-        table.unreachable.filter { it in 1..open.size }.forEach { notes += "No road found to ${open[it - 1].name}. Check its pin." }
-        if (left.isNotEmpty()) notes += "Left out to fit the day: ${left.joinToString { it.name }}."
+        if (table.estimated) notes += tr("No connection to the routing service, so times are rough estimates.")
+        table.unreachable.filter { it in 1..open.size }.forEach { notes += tr("No road found to {0}. Check its pin.", open[it - 1].name) }
+        if (left.isNotEmpty()) notes += tr("Left out to fit the day: {0}.", left.joinToString { it.name })
         val late = timeline(store.trip(id)!!, day).rows.filter { it.late > 60 && !it.stop.closed }
-        if (late.isNotEmpty()) notes += late.joinToString(" ") { "${it.stop.name} can't be reached in time: ${Fmt.duration(it.late)} late." }
+        if (late.isNotEmpty()) notes += late.joinToString(" ") { tr("{0} can't be reached in time: {1} late.", it.stop.name, Fmt.duration(it.late)) }
         if (notes.isNotEmpty()) message = notes.joinToString(" ")
         busyText = "Drawing the route"; busy = 0.9f
         if (!table.estimated) loadRoute(id, day)
@@ -282,7 +361,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Pasted(l, try { geocoding.search(l.address, here).firstOrNull() } catch (e: CancellationException) { throw e } catch (e: Exception) { null })
     }
 
-    fun addAll(tripId: String, l: List<Pasted>) = l.forEach { p -> p.hit?.let { pick(tripId, Purpose.STOP, it, p.line.name, p.line.phone) } }
+    fun addAll(tripId: String, l: List<Pasted>) = l.forEach { p -> p.hit?.let { pick(tripId, Purpose.STOP, it, p.line) } }
 
     /** Text or a link shared from another app, such as Google Maps. */
     fun incoming(text: String) {

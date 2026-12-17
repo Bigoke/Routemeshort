@@ -41,4 +41,13 @@ class LiveTest {
             assertTrue(q, hits.isNotEmpty()); Thread.sleep(500)
         }
     } }
+
+    @Test fun weatherAndPlacesWork() { runBlocking {
+        assumeTrue(System.getenv("LIVE") == "1")
+        val f = WeatherService.parse(Http.get("https://api.open-meteo.com/v1/forecast?latitude=-29.1170,-33.9200&longitude=26.2230,18.4200&hourly=temperature_2m,precipitation,precipitation_probability,weather_code,wind_gusts_10m,visibility&timeformat=unixtime&forecast_days=8"))
+        println("LIVE weather ${f.size} places, ${f[0].size} hours, first ${f[0][12]}"); assertEquals(2, f.size); assertTrue(f[0].size >= 168)
+        val q = "[out:json][timeout:20];nwr(around:4000,-29.1170,26.2230)${Kind.FUEL.filter};out center tags 20;"
+        val o = runCatching { Nearby.parse(org.json.JSONObject(Http.form("https://overpass-api.de/api/interpreter", "data", q)), pts[0]) }
+        println("LIVE fuel ${o.getOrNull()?.take(5)?.map { it.name + " " + it.meters.toInt() } ?: o.exceptionOrNull()}")
+    } }
 }

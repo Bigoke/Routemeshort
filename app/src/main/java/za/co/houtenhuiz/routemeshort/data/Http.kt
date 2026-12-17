@@ -35,6 +35,9 @@ object Http {
     suspend fun post(url: String, json: String, key: String): String =
         send(Request.Builder().url(url).header("Authorization", key).post(json.toRequestBody("application/json".toMediaType())))
 
+    suspend fun form(url: String, name: String, value: String): String =
+        send(Request.Builder().url(url).post(okhttp3.FormBody.Builder().add(name, value).build()))
+
     private suspend fun send(b: Request.Builder): String = withContext(Dispatchers.IO) {
         val req = b.header("User-Agent", AGENT).build()
         repeat(2) { attempt ->

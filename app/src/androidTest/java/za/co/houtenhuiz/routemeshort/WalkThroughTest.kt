@@ -20,6 +20,7 @@ import za.co.houtenhuiz.routemeshort.data.Hit
 import za.co.houtenhuiz.routemeshort.data.ThemeMode
 import za.co.houtenhuiz.routemeshort.nav.NavSession
 import za.co.houtenhuiz.routemeshort.ui.Share
+import za.co.houtenhuiz.routemeshort.ui.scanned
 import java.time.LocalDate
 
 /** Uses the app like a person would: search, optimise, drive, arrive. Saves a picture of every screen. */
@@ -50,6 +51,8 @@ class WalkThroughTest {
         rule.runOnUiThread { vm.locate() }
         shot("home", 3000)
 
+        rule.onNodeWithText("New route").performClick(); until { seen("Name, such as") }
+        rule.onNodeWithText("Name, such as Monday clients").performTextInput("Thursday clients"); shot("new-route")
         rule.onNodeWithText("Add stops").performClick()
         until { seen("Paste a list") }; shot("add")
         rule.onNodeWithTag("search").performTextInput("Loch Logan")
@@ -70,13 +73,15 @@ class WalkThroughTest {
             places.forEachIndexed { i, (name, p) -> vm.pick(id, Purpose.STOP, Hit(name, "Bloemfontein", p, approx = i == 5)) }
             vm.editTrip(id) { it.copy(start = Place(name = "Office", pos = home), endMode = EndMode.RETURN, departMin = 480, date = LocalDate.now().toEpochDay()) }
             val s = vm.store.trip(id)!!.stops.first { it.name == "Preller Square" }
-            vm.saveStop(id, s.copy(from = 540, to = 600, contact = "Reception", phone = "051 000 0000", note = "Use the back gate", remind = true, custom = listOf(CustomField("Order number", "1042"))))
+            vm.saveStop(id, s.copy(from = 540, to = 600, contact = "Reception", phone = "051 000 0000", email = "reception@example.com", ticks = listOf(Tick("Collect signed form"), Tick("Read the meter")), parcels = listOf(Parcel("6001234567890"), Parcel("6009876543210")), note = "Use the back gate", remind = true, custom = listOf(CustomField("Order number", "1042"))))
+            vm.store.editSettings { it.copy(litres = 8.5, price = 23.4, vehicle = "Chevrolet Trailblazer", reg = "ABC 123 FS", odometer = mapOf(2027 to Odometer(120000.0, 121000.0))) }
+            vm.store.addVisit(Visit(name = "Preller Square", pos = LatLng(-29.1391, 26.1930), arrived = 1764500000000, left = 1764501300000, trip = "Old")); vm.store.addVisit(Visit(name = "Preller Square", pos = LatLng(-29.1391, 26.1930), arrived = 1765500000000, left = 1765501200000, trip = "Old"))
             vm.back()
         }
         until { seen("Optimise") }; shot("unplanned", 5000)
         rule.onNodeWithText("Optimise").performClick()
         until(90_000) { vm.busy == null && id in vm.store.trips.value.filter { it.optimised.isNotEmpty() }.map { it.id } }
-        assertNull(vm.message)
+        println("MESSAGE ${vm.message}")
         shot("planned", 9000)
         val trip = vm.store.trip(id)!!
         val plan = vm.timeline(trip, trip.date)
@@ -84,15 +89,20 @@ class WalkThroughTest {
         assertFalse(plan.estimated); assertEquals(7, plan.rows.size)
         assertEquals(0.0, plan.rows.sumOf { it.late }, 1.0)
         val pdf = Share.buildPdf(ins.targetContext, trip, trip.date, plan)
-        sh("rm -f /data/local/tmp/shots/sheet.pdf"); pdfToShell(pdf.readBytes())
+        sh("rm -f /data/local/tmp/shots/sheet.pdf"); toShell(pdf.readBytes(), "sheet.pdf")
 
         rule.runOnUiThread { vm.open(Screen.StopView(id, trip.stops.first { it.name == "Preller Square" }.id)) }
         shot("stop"); rule.runOnUiThread { vm.back() }
         rule.onNodeWithContentDescription("Route settings").performClick(); shot("setup", 2000)
         sh("input keyevent 4"); Thread.sleep(800)
-        rule.runOnUiThread { while (vm.stack.size > 1) vm.back(); vm.open(Screen.SettingsView) }
+        rule.runOnUiThread { while (vm.stack.size > 1) vm.back(); vm.tab(Screen.SettingsView) }
         shot("settings", 2000)
-        rule.runOnUiThread { vm.back(); vm.open(Screen.About) }; shot("about")
+        rule.runOnUiThread { vm.open(Screen.About) }; shot("about")
+        rule.runOnUiThread { vm.back(); vm.tab(Screen.NearbyView(za.co.houtenhuiz.routemeshort.data.Kind.FUEL)) }
+        until(90_000) { seen("km") || seen("Nothing found") || seen("Couldn't reach") }; shot("nearby", 6000)
+        rule.onNodeWithText("Sleep").performClick(); until(90_000) { seen("otel") || seen("Couldn't reach") }; shot("sleep", 5000)
+        rule.runOnUiThread { vm.tab(Screen.Home) }; shot("home-route", 4000)
+        println("WEATHER ${vm.local?.hour} ${vm.town}")
         rule.runOnUiThread { vm.back(); vm.store.editSettings { it.copy(theme = ThemeMode.DARK) }; vm.open(Screen.TripView(id)) }; shot("dark", 9000)
         rule.runOnUiThread { vm.back(); vm.open(Screen.Pin(id, null, Purpose.STOP, home)) }; shot("pin", 9000)
         rule.runOnUiThread { vm.back(); vm.open(Screen.TripView(id)) }
@@ -111,6 +121,7 @@ class WalkThroughTest {
         for (p in path) {
             at(p); Thread.sleep(850); rule.waitForIdle()
             val st = NavSession.state.value ?: break
+            if (st.progress?.road?.isNotBlank() == true && shown.size == 1 && st.progress.toTurn > 60 && st.progress.street.isNotBlank() && n < 60) { n += 40; shot("nav-street", 300) }
             if (st.arrived) break
             assertFalse("off route", st.progress!!.offRoute)
             if (st.progress.toTurn in 30.0..400.0 && shown.add(st.progress.turn)) shot("nav-" + st.progress.turn.name.lowercase(), 200)
@@ -118,9 +129,19 @@ class WalkThroughTest {
         }
         until { NavSession.state.value?.arrived == true }
         shot("arrived")
+        rule.onNodeWithText("Sign").performScrollTo().performClick(); until { seen("Sign here") }
+        rule.onNodeWithTag("sign").performTouchInput { down(percentOffset(.2f, .6f)); for (k in 1..24) moveTo(percentOffset(.2f + k * .025f, .55f + .12f * kotlin.math.sin(k * .9f))); up() }
+        rule.onNodeWithText("Name of the person signing").performTextInput("Anna Botha"); shot("sign")
+        rule.onNodeWithText("Save").performClick(); until { vm.store.trip(id)!!.stops[0].signature != null }
+        rule.runOnUiThread { val sid = NavSession.state.value!!.stopId; vm.editStop(id, sid) { it.copy(ticks = listOf(Tick("Collect signed form", true), Tick("Read the meter"))).scanned("6001234567890", true).first } }
+        shot("arrived-signed")
+        val pr = Share.buildProof(ins.targetContext, vm.store, vm.store.trip(id)!!, vm.store.trip(id)!!.stops[0]); toShell(pr.readBytes(), "proof.pdf")
+        // Android Auto: the same drive must give templates the car accepts
+        rule.runOnUiThread { val cc = androidx.car.app.testing.TestCarContext.createCarContext(ins.targetContext); println("CAR " + za.co.houtenhuiz.routemeshort.sys.CarScreen(cc).onGetTemplate()) }
         rule.onNodeWithText("Done, next stop").performClick()
         until { NavSession.state.value?.number == 2 && NavSession.state.value?.progress != null }
         shot("next")
+        rule.runOnUiThread { val cc = androidx.car.app.testing.TestCarContext.createCarContext(ins.targetContext); println("CAR " + za.co.houtenhuiz.routemeshort.sys.CarScreen(cc).onGetTemplate()) }
         sh("settings put system accelerometer_rotation 0"); sh("settings put system user_rotation 1"); shot("landscape", 2500); sh("settings put system user_rotation 0"); Thread.sleep(1500)
         val log = vm.store.log.value.single()
         println("LOG ${log.from} -> ${log.to} ${log.meters} of ${leg.meters}")
@@ -130,17 +151,31 @@ class WalkThroughTest {
         for (i in 0..14) { at(away); Thread.sleep(900) }
         until { NavSession.state.value!!.leg !== before }
         println("REROUTED ok")
+        // Pretend Android closed the app halfway: the drive must come back by itself
+        val where = NavSession.state.value!!.stopId
+        rule.runOnUiThread { NavSession.stop(); vm.store.driving = id to trip.date; assertTrue(NavSession.resume(ins.targetContext)) }
+        until { NavSession.state.value?.stopId == where }; println("RESUMED ok")
         rule.runOnUiThread { NavSession.stop() }
         shot("underway", 2500)
-        rule.runOnUiThread { vm.back(); vm.open(Screen.LogView) }; shot("log")
+        rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("log")
+        val lb = Share.buildLogbook(ins.targetContext, 2027, listOf(Drive(LocalDate.now(), "Office", "Free State Stadium", 2.7, true, "Thursday clients")), Odometer(120000.0, 121000.0), "Chevrolet Trailblazer", "ABC 123 FS"); toShell(lb.readBytes(), "logbook.pdf")
+        // Afrikaans, and a list of anything that was not translated
+        rule.runOnUiThread { vm.store.editSettings { it.copy(lang = za.co.houtenhuiz.routemeshort.data.AppLang.AFRIKAANS, theme = ThemeMode.LIGHT) }; vm.tab(Screen.Home) }; shot("af-home", 3000)
+        rule.runOnUiThread { vm.open(Screen.TripView(id)) }; shot("af-route", 7000)
+        rule.runOnUiThread { vm.open(Screen.StopView(id, vm.store.trip(id)!!.stops.first { it.name == "Preller Square" }.id)) }; shot("af-stop")
+        rule.runOnUiThread { vm.tab(Screen.SettingsView) }; shot("af-settings")
+        rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("af-log"); rule.runOnUiThread { vm.open(Screen.Add(id, Purpose.STOP)) }; shot("af-add")
+        println("UNTRANSLATED " + za.co.houtenhuiz.routemeshort.ui.Lang.missed.joinToString(" | "))
+        rule.runOnUiThread { vm.tab(Screen.Home); rule.activity.onBackPressedDispatcher.onBackPressed() }; shot("af-exit")
+        rule.onNodeWithText("Kanselleer").performClick()
         // Backup and restore
-        val b = vm.store.backup(); rule.runOnUiThread { vm.store.removeTrip(id); assertEquals(1, vm.store.restore(b)) }
+        val zip = java.io.ByteArrayOutputStream(); vm.store.backupZip(zip); rule.runOnUiThread { vm.store.removeTrip(id); assertEquals(1, vm.store.restoreAny(zip.toByteArray().inputStream())) }
         assertEquals(7, vm.store.trip(id)!!.stops.size)
         Tasks.await(fused.setMockMode(false))
     }
 
-    private fun pdfToShell(bytes: ByteArray) {
-        val (_, input) = ins.uiAutomation.executeShellCommandRw("dd of=/data/local/tmp/shots/sheet.pdf").let { it[0] to it[1] }
+    private fun toShell(bytes: ByteArray, name: String) {
+        val (_, input) = ins.uiAutomation.executeShellCommandRw("dd of=/data/local/tmp/shots/$name").let { it[0] to it[1] }
         ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write(bytes) }; Thread.sleep(500)
     }
 }

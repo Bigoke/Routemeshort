@@ -59,6 +59,10 @@ fun AddScreen(vm: AppViewModel, s: Screen.Add) {
     fun choose(h: Hit) { vm.pick(s.tripId, s.target, h); if (many) q = "" else vm.back() }
     fun map() { keys?.hide(); vm.open(Screen.Pin(s.tripId, null, s.target, vm.here)) }
 
+    var sheet by remember { mutableStateOf<List<PlaceParser.Line>>(emptyList()) }
+    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) scope.launch { sheet = vm.readSheet(u); if (sheet.isEmpty()) vm.message = "No addresses were found in that file. Put the addresses in a column called Address." else paste = true }
+    }
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { q = it }
     }
@@ -71,11 +75,11 @@ fun AddScreen(vm: AppViewModel, s: Screen.Add) {
     }
     val title = when (s.target) { Purpose.STOP -> "Add stops"; Purpose.START -> "Start point"; Purpose.END -> "End point"; Purpose.HOME -> "Usual start point" }
     Page(title, { vm.back() }, bottom = {
-        if (many && added.isNotEmpty()) Surface(color = c.surfaceContainerLow, shadowElevation = 6.dp) {
+        if (many && added.isNotEmpty()) Surface(color = c.surfaceContainer, shadowElevation = 10.dp) {
             Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(20.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(plural(added.size, "stop"), style = MaterialTheme.typography.titleMedium)
-                    Text("Last: ${added.last().name}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Raw(stops(added.size), style = MaterialTheme.typography.titleMedium)
+                    Raw(tr("Last: {0}", added.last().name), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 TextButton({ vm.removeStop(s.tripId!!, added.last().id) }) { Text("Undo") }
                 Button({ vm.back() }) { Text("Done") }
@@ -105,6 +109,8 @@ fun AddScreen(vm: AppViewModel, s: Screen.Add) {
                         Column {
                             Line(Icons.Rounded.Map, "Pick on the map", onClick = { map() })
                             if (many) Line(Icons.Rounded.ContentPaste, "Paste a list", "One address per line", onClick = { paste = true })
+                            if (many) Line(Icons.Rounded.TableChart, "Import from Excel or CSV", "Address, name, phone and times in columns", onClick = { runCatching { file.launch(arrayOf("*/*")) } })
+                            if (many) Line(Icons.Rounded.LocalGasStation, "Fuel, food, shops or sleep", "Places close to you", onClick = { vm.open(Screen.NearbyView(za.co.houtenhuiz.routemeshort.data.Kind.FUEL)) })
                             Line(Icons.Rounded.Contacts, "From contacts", onClick = {
                                 runCatching { contact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_URI)) }.onFailure { vm.message = "No contacts app was found." }
                             })
@@ -113,16 +119,17 @@ fun AddScreen(vm: AppViewModel, s: Screen.Add) {
                     }
                     if (hits.isNotEmpty()) item { Label("Saved places") }
                 }
+                item { if (hits.isNotEmpty()) Spacer(Modifier.height(4.dp)) }
                 items(hits) { h ->
                     val d = vm.here?.let { Geo.distance(it, h.pos) }
                     Line(
-                        if (h.saved != null) Icons.Rounded.Bookmark else Icons.Rounded.Place, h.name,
+                        if (h.saved != null) Icons.Rounded.Bookmark else Icons.Rounded.Place, h.name, raw = true, value =
                         listOfNotNull(h.address.ifBlank { null }, d?.let { Fmt.km(it) }).joinToString("  ·  "), tint = if (h.approx) c.tertiary else c.primary, onClick = { choose(h) },
                     ) { if (h.approx) Text("Street only", style = MaterialTheme.typography.bodySmall, color = c.tertiary) }
                 }
                 if (state == "none") item {
                     Column(Modifier.padding(20.dp)) {
-                        Text("Nothing found for “$q”", style = MaterialTheme.typography.titleMedium)
+                        Raw(tr("Nothing found for “{0}”", q), style = MaterialTheme.typography.titleMedium)
                         Text("Add the town, or leave out the house number. You can also pick the spot on the map.", color = c.onSurfaceVariant)
                         TextButton({ map() }) { Text("Pick on the map") }
                     }
@@ -133,46 +140,47 @@ fun AddScreen(vm: AppViewModel, s: Screen.Add) {
             }
         }
     }
-    if (paste) PasteSheet(vm, s.tripId!!) { paste = false }
+    if (paste) PasteSheet(vm, s.tripId!!, sheet) { paste = false; sheet = emptyList() }
 }
 
 @Composable
-private fun PasteSheet(vm: AppViewModel, tripId: String, onClose: () -> Unit) {
+private fun PasteSheet(vm: AppViewModel, tripId: String, given: List<PlaceParser.Line>, onClose: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var at by remember { mutableStateOf<Int?>(null) }
     var found by remember { mutableStateOf<List<AppViewModel.Pasted>?>(null) }
     val scope = rememberCoroutineScope(); val c = MaterialTheme.colorScheme
-    val lines = remember(text) { PlaceParser.lines(text) }
+    val lines = remember(text, given) { given.ifEmpty { PlaceParser.lines(text) } }
+    LaunchedEffect(given) { if (given.isNotEmpty() && at == null) { at = 0; found = vm.lookUp(given) { at = it } } }
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(20.dp, 0.dp, 20.dp, 20.dp)) {
             val f = found
             if (f == null) {
-                Text("Paste a list", style = MaterialTheme.typography.titleLarge)
-                Text("One address per line. To add a name and phone: address | name | phone", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                Text(if (given.isEmpty()) "Paste a list" else "Finding your addresses", style = MaterialTheme.typography.titleLarge)
+                Text(if (given.isEmpty()) "One address per line. To add a name and phone: address | name | phone" else "This takes about a second for each address.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 320.dp).testTag("paste"), enabled = at == null)
+                if (given.isEmpty()) OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 320.dp).testTag("paste"), enabled = at == null)
                 Spacer(Modifier.height(14.dp))
                 if (at != null) LinearProgressIndicator({ (at ?: 0) / lines.size.coerceAtLeast(1).toFloat() }, Modifier.fillMaxWidth())
                 else Button({ at = 0; scope.launch { found = vm.lookUp(lines) { at = it } } }, Modifier.fillMaxWidth().height(52.dp), enabled = lines.isNotEmpty()) {
-                    Text(if (lines.isEmpty()) "Find addresses" else "Find ${plural(lines.size, "address", "addresses")}")
+                    Text(if (lines.isEmpty()) "Find addresses" else if (lines.size == 1) "Find 1 address" else tr("Find {0} addresses", lines.size))
                 }
             } else {
                 val ok = f.count { it.hit != null }; val doubt = f.count { it.hit?.approx == true }
-                Text("Found $ok of ${f.size}", style = MaterialTheme.typography.titleLarge)
-                if (doubt > 0) Text("${plural(doubt, "stop")} matched only to the street. Check the pins marked orange.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                Text(tr("Found {0} of {1}", ok, f.size), style = MaterialTheme.typography.titleLarge)
+                if (doubt > 0) Text(tr("{0} matched only to the street. Check the pins marked orange.", stops(doubt)), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(Modifier.weight(1f, false).heightIn(max = 380.dp)) {
                     items(f) { p ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                            Text(p.line.address, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Raw(p.line.address, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(p.hit?.let { listOf(it.name, it.address).filter { x -> x.isNotBlank() }.joinToString(", ") } ?: "Not found", style = MaterialTheme.typography.bodySmall,
                                 color = if (p.hit == null) c.error else if (p.hit.approx) c.tertiary else c.onSurfaceVariant)
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Button({ vm.addAll(tripId, f); onClose() }, Modifier.fillMaxWidth().height(52.dp), enabled = ok > 0) { Text("Add ${plural(ok, "stop")}") }
-                if (ok < f.size) TextButton({ text = f.filter { it.hit == null }.joinToString("\n") { it.line.address }; vm.addAll(tripId, f); found = null; at = null }, Modifier.fillMaxWidth()) { Text("Add these and fix the rest") }
+                Button({ vm.addAll(tripId, f); onClose() }, Modifier.fillMaxWidth().height(52.dp), enabled = ok > 0) { Text(tr("Add {0}", stops(ok))) }
+                if (ok < f.size && given.isEmpty()) TextButton({ text = f.filter { it.hit == null }.joinToString("\n") { it.line.address }; vm.addAll(tripId, f); found = null; at = null }, Modifier.fillMaxWidth()) { Text("Add these and fix the rest") }
             }
         }
     }

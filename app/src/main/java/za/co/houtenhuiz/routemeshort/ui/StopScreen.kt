@@ -34,12 +34,13 @@ import java.util.Locale
 
 private fun icon(f: Field): ImageVector = when (f) {
     Field.TIME -> Icons.Rounded.Schedule; Field.DATE -> Icons.Rounded.CalendarMonth; Field.PRIORITY -> Icons.Rounded.Flag; Field.LOCK -> Icons.Rounded.Lock
-    Field.CONTACT -> Icons.Rounded.Person; Field.PHONE -> Icons.Rounded.Phone; Field.NOTE -> Icons.AutoMirrored.Rounded.Notes; Field.PHOTO -> Icons.Rounded.Photo
+    Field.CONTACT -> Icons.Rounded.Person; Field.PHONE -> Icons.Rounded.Phone; Field.EMAIL -> Icons.Rounded.Email; Field.NOTE -> Icons.AutoMirrored.Rounded.Notes; Field.PHOTO -> Icons.Rounded.Photo
+    Field.TICKS -> Icons.Rounded.Checklist; Field.PARCELS -> Icons.Rounded.Inventory2; Field.SIGN -> Icons.Rounded.Draw
 }
 
 private fun used(s: Stop, f: Field) = when (f) {
     Field.TIME -> s.from != null || s.to != null; Field.DATE -> s.date != null; Field.PRIORITY -> s.optional; Field.LOCK -> s.lock != Lock.NONE
-    Field.CONTACT -> s.contact.isNotBlank(); Field.PHONE -> s.phone.isNotBlank(); Field.NOTE -> s.note.isNotBlank(); Field.PHOTO -> s.photo != null
+    Field.CONTACT -> s.contact.isNotBlank(); Field.PHONE -> s.phone.isNotBlank(); Field.EMAIL -> s.email.isNotBlank(); Field.TICKS -> s.ticks.isNotEmpty(); Field.PARCELS -> s.parcels.isNotEmpty(); Field.SIGN -> s.signature != null; Field.NOTE -> s.note.isNotBlank(); Field.PHOTO -> s.photo != null
 }
 
 @Composable
@@ -63,21 +64,30 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
     Page("Stop details", { vm.back() }, actions = { IconButton({ remove = true }) { Icon(Icons.Rounded.DeleteOutline, "Remove stop") } }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             Edit("Name", s.name, KeyboardCapitalization.Words) { v -> if (v.isNotBlank()) set { it.copy(name = v) } }
-            Line(Icons.Rounded.Place, s.address.ifBlank { "%.5f, %.5f".format(Locale.US, s.pos.lat, s.pos.lng) }, if (s.approx) "Only the street was found. Tap to place the pin." else "Tap to move the pin", tint = if (s.approx) c.tertiary else c.primary,
+            Line(Icons.Rounded.Place, raw = true, title = s.address.ifBlank { "%.5f, %.5f".format(Locale.US, s.pos.lat, s.pos.lng) }, value = if (s.approx) "Only the street was found. Tap to place the pin." else "Tap to move the pin", tint = if (s.approx) c.tertiary else c.primary,
                 onClick = { vm.open(Screen.Pin(trip.id, s.id, Purpose.STOP, s.pos)) })
             row?.let { r ->
                 Row(Modifier.padding(20.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                    Column { Text(Fmt.clock(r.arrive), style = TimeStyle); Text(if (s.arrivedAt != null) "arrived" else "arrive", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) }
-                    Column { Text(Fmt.clock(r.depart), style = TimeStyle); Text(if (s.departedAt != null) "left" else "leave", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) }
-                    if (r.late > 60) Column { Text(Fmt.duration(r.late), style = TimeStyle, color = c.error); Text("late", style = MaterialTheme.typography.bodySmall, color = c.error) }
+                    Column { Raw(Fmt.clock(r.arrive), style = TimeStyle); Text(if (s.arrivedAt != null) "arrived" else "arrive", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) }
+                    Column { Raw(Fmt.clock(r.depart), style = TimeStyle); Text(if (s.departedAt != null) "left" else "leave", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) }
+                    if (r.late > 60) Column { Raw(Fmt.duration(r.late), style = TimeStyle, color = c.error); Text("late", style = MaterialTheme.typography.bodySmall, color = c.error) }
                 }
-                if (s.phone.isNotBlank()) Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton({ Share.call(context, s.phone) }) { Icon(Icons.Rounded.Phone, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Call") }
-                    OutlinedButton({ if (!Share.whatsapp(context, s, Fmt.clock(r.arrive), trip.dayOf(s))) vm.message = "Check the phone number. Use the form 082 123 4567 or +27 82 123 4567." }) {
+                if (s.phone.isNotBlank() || s.email.isNotBlank()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(20.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (s.phone.isNotBlank()) FilledTonalButton({ Share.call(context, s.phone) }) { Icon(Icons.Rounded.Phone, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Call") }
+                    if (s.phone.isNotBlank()) FilledTonalButton({ if (!Share.whatsapp(context, s, Fmt.clock(r.arrive), trip.dayOf(s))) vm.message = "Check the phone number. Use the form 082 123 4567 or +27 82 123 4567." }) {
                         Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("WhatsApp my time")
                     }
+                    if (s.email.isNotBlank()) FilledTonalButton({ Share.email(context, s, Fmt.clock(r.arrive), trip.dayOf(s)) }) { Icon(Icons.Rounded.Email, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Email my time") }
                 }
             }
+            val past = remember(s.name, s.pos) { History.at(vm.store.visits.value, s.name, s.pos) }
+            if (past.isNotEmpty()) {
+                val usual = History.usual(past)
+                Line(Icons.Rounded.History, if (past.size == 1) "Visited once before" else tr("Visited {0} times before", past.size), tr("Last on {0}", date(java.time.Instant.ofEpochMilli(past[0].arrived).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay())) + (usual?.let { ", " + tr("usually {0}", Fmt.duration(it * 60.0)) } ?: ""), onClick = { ask = "history" }) {
+                    if (usual != null && usual != s.visitMin) TextButton({ set { it.copy(visitMin = usual) } }) { Raw(tr("Use {0}", Fmt.duration(usual * 60.0))) }
+                }
+            }
+            if (s.departedAt != null || s.signature != null || s.proof.isNotEmpty()) Cta("Share proof of visit", Modifier.fillMaxWidth().padding(16.dp, 8.dp), Icons.Rounded.Verified) { Share.proof(context, vm.store, trip, s) }
             if (s.skipped || s.leftOut) Box(Modifier.padding(16.dp, 8.dp)) {
                 Notice(if (s.skipped) "You skipped this stop. Tap to put it back." else "Left out because the day was full. Tap to put it back.", false) { set { it.copy(skipped = false, leftOut = false, optional = false) } }
             }
@@ -92,13 +102,17 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
                 }
                 Field.PRIORITY -> Toggle(icon(f), "Must visit", if (s.optional) "Optional: left out if the day is too full" else "Always part of the route", !s.optional) { v -> set { it.copy(optional = !v) } }
                 Field.LOCK -> Column {
-                    Line(icon(f), "Place in route", when (s.lock) { Lock.NONE -> "Best place"; Lock.FIRST -> "Always first"; Lock.LAST -> "Always last"; Lock.POSITION -> "Always number ${s.lockPos}" }) {
+                    Line(icon(f), "Place in route", when (s.lock) { Lock.NONE -> "Best place"; Lock.FIRST -> "Always first"; Lock.LAST -> "Always last"; Lock.POSITION -> tr("Always number {0}", s.lockPos) }) {
                         if (s.lock == Lock.POSITION) Stepper(s.lockPos, 1, 1..999, { "$it" }) { v -> set { it.copy(lockPos = v) } }
                     }
                     Choice(listOf(Lock.NONE to "Best", Lock.FIRST to "First", Lock.LAST to "Last", Lock.POSITION to "Number"), s.lock) { v -> set { it.copy(lock = v) } }
                 }
                 Field.CONTACT -> Edit("Contact person", s.contact, KeyboardCapitalization.Words) { v -> set { it.copy(contact = v) } }
                 Field.PHONE -> Edit("Phone", s.phone, type = KeyboardType.Phone) { v -> set { it.copy(phone = v) } }
+                Field.EMAIL -> Edit("Email", s.email, type = KeyboardType.Email) { v -> set { it.copy(email = v.trim()) } }
+                Field.TICKS -> Ticks(s, ::set)
+                Field.PARCELS -> Parcels(vm, s, false, ::set)
+                Field.SIGN -> Line(Icons.Rounded.Draw, "Signature", if (s.signature != null) s.signedBy.ifBlank { tr("Signed") } else "You can also sign when you arrive") { FilledTonalButton({ ask = "sign" }) { Text(if (s.signature == null) "Sign" else "Sign again") } }
                 Field.NOTE -> Column {
                     Edit("Note", s.note, KeyboardCapitalization.Sentences, lines = 5) { v -> set { it.copy(note = v) } }
                     if (s.note.isNotBlank()) Toggle(Icons.Rounded.NotificationsActive, "Show large when I arrive", null, s.remind) { v -> set { it.copy(remind = v) } }
@@ -109,7 +123,7 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
                 key(f.name) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { Edit(f.name, f.value, KeyboardCapitalization.Sentences) { v -> set { x -> x.copy(custom = x.custom.map { if (it.name == f.name) it.copy(value = v) else it }) } } }
-                        IconButton({ set { x -> x.copy(custom = x.custom.filter { it.name != f.name }) } }, Modifier.padding(end = 10.dp)) { Icon(Icons.Rounded.Close, "Remove ${f.name}") }
+                        IconButton({ set { x -> x.copy(custom = x.custom.filter { it.name != f.name }) } }, Modifier.padding(end = 10.dp)) { Icon(Icons.Rounded.Close, tr("Remove {0}", f.name)) }
                     }
                 }
             }
@@ -123,7 +137,7 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
             TextButton({ vm.store.editSettings { it.copy(fields = shown, customNames = s.custom.map { f -> f.name }) }; vm.message = "Every stop now shows these fields." }, Modifier.padding(horizontal = 12.dp)) {
                 Icon(Icons.Rounded.DoneAll, null); Spacer(Modifier.width(8.dp)); Text("Show these fields for every stop")
             }
-            TextButton({ vm.store.remember(Place(name = s.name, address = s.address, pos = s.pos, contact = s.contact, phone = s.phone, note = s.note)); vm.message = "${s.name} is in your saved places." }, Modifier.padding(horizontal = 12.dp)) {
+            TextButton({ vm.store.remember(Place(name = s.name, address = s.address, pos = s.pos, contact = s.contact, phone = s.phone, note = s.note, email = s.email)); vm.message = tr("{0} is in your saved places.", s.name) }, Modifier.padding(horizontal = 12.dp)) {
                 Icon(Icons.Rounded.BookmarkAdd, null); Spacer(Modifier.width(8.dp)); Text("Save to my places")
             }
         }
@@ -132,6 +146,14 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
         "from" -> TimeDialog("Arrive from", s.from ?: (9 * 60), { set { it.copy(from = null) } }, { ask = "" }) { m -> set { it.copy(from = m, to = it.to?.coerceAtLeast(m)) } }
         "to" -> TimeDialog("Arrive no later than", s.to ?: ((s.from ?: (9 * 60)) + 60).coerceAtMost(1439), { set { it.copy(to = null) } }, { ask = "" }) { m -> set { it.copy(to = m, from = it.from?.coerceAtMost(m)) } }
         "date" -> DateDialog(s.date ?: trip.date, { ask = "" }) { d -> set { it.copy(date = d.takeIf { d != trip.date }) } }
+        "sign" -> SignDialog(vm, s.signedBy.ifBlank { s.contact }, { ask = "" }) { f, w -> set { it.copy(signature = f, signedBy = w) } }
+        "history" -> AlertDialog({ ask = "" }, title = { Text("Earlier visits", style = MaterialTheme.typography.titleLarge) }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) { History.at(vm.store.visits.value, s.name, s.pos).take(30).forEach { v ->
+                val z = java.time.Instant.ofEpochMilli(v.arrived).atZone(java.time.ZoneId.systemDefault())
+                Raw(date(z.toLocalDate().toEpochDay()) + "  " + "%02d:%02d".format(z.hour, z.minute) + "  ·  " + Fmt.duration((v.left - v.arrived) / 1000.0), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+                Raw(listOf(v.trip, v.note).filter { it.isNotBlank() }.joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            } }
+        }, confirmButton = { TextButton({ ask = "" }) { Text("Close") } })
         "custom" -> {
             var n by remember { mutableStateOf("") }
             AlertDialog({ ask = "" }, title = { Text("My own field", style = MaterialTheme.typography.titleLarge) }, text = { OutlinedTextField(n, { n = it }, label = { Text("Name, such as Order number") }, singleLine = true) },
@@ -139,14 +161,14 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
                 dismissButton = { TextButton({ ask = "" }) { Text("Cancel") } })
         }
     }
-    if (remove) AskDialog("Remove ${s.name}?", "It's taken off this route.", "Remove", { remove = false }) { vm.removeStop(trip.id, s.id) }
+    if (remove) AskDialog(tr("Remove {0}?", s.name), "It's taken off this route.", "Remove", { remove = false }) { vm.removeStop(trip.id, s.id) }
 }
 
 /** Text box that keeps its own text while typing, so the cursor never jumps. */
 @Composable
 fun Edit(label: String, value: String, caps: KeyboardCapitalization = KeyboardCapitalization.None, type: KeyboardType = KeyboardType.Text, lines: Int = 1, set: (String) -> Unit) {
     var t by remember { mutableStateOf(value) }
-    OutlinedTextField(t, { t = it; set(it) }, Modifier.fillMaxWidth().padding(20.dp, 6.dp), label = { Text(label) }, singleLine = lines == 1, maxLines = lines, keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = type))
+    OutlinedTextField(t, { t = it; set(it) }, Modifier.fillMaxWidth().padding(20.dp, 6.dp), shape = MaterialTheme.shapes.medium, label = { Text(label) }, singleLine = lines == 1, maxLines = lines, keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = type))
 }
 
 @Composable

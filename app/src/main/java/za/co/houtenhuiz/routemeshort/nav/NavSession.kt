@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import za.co.houtenhuiz.routemeshort.core.*
 import za.co.houtenhuiz.routemeshort.data.*
+import za.co.houtenhuiz.routemeshort.ui.Say
+import za.co.houtenhuiz.routemeshort.ui.tr
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -28,6 +30,7 @@ data class NavState(
     val arrived: Boolean = false,
     val offline: Boolean = false,
     val late: String? = null,
+    val weather: String? = null,
 )
 
 /** The trip being driven right now. Lives outside the screen so it carries on with the display off. */
@@ -47,13 +50,26 @@ object NavSession {
     private var fromName = ""
     private var lastRoute = 0L
     private val lateTold = HashSet<String>()
+    private val weatherTold = HashSet<Danger>()
+    private val weather = WeatherService()
+    private var weatherAt = 0L
+
+    /** Carries on with a drive that was cut off, for example because Android closed the app. */
+    fun resume(c: Context): Boolean {
+        if (_state.value != null) return true
+        val s = Store.get(c); val (trip, day) = s.driving ?: return false
+        if (day != LocalDate.now().toEpochDay() || s.trip(trip)?.stopsOn(day)?.any { !it.closed && !it.leftOut } != true) { s.driving = null; return false }
+        start(c, trip, day)
+        return _state.value != null
+    }
 
     fun dayStart(day: Long): Long = LocalDate.ofEpochDay(day).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     fun start(c: Context, tripId: String, day: Long) {
         app = c.applicationContext; store = Store.get(app); routing = Routing { store.settings.value }
         val t = store.trip(tripId) ?: return
-        sounds?.close(); sounds = Sounds(app) { store.settings.value }
+        sounds?.close(); sounds = Sounds(app, t.mode == TravelMode.WALK) { store.settings.value }
+        store.driving = tripId to day; weatherAt = 0; weatherTold.clear()
         lateTold.clear(); last = null
         if (t.startedAt[day] == null) store.editTrip(tripId) { it.copy(startedAt = it.startedAt + (day to System.currentTimeMillis())) }
         val done = t.stopsOn(day).lastOrNull { it.departedAt != null }
@@ -94,6 +110,7 @@ object NavSession {
         val sec = g.remainingSec * traffic(st.day).at((System.currentTimeMillis() - dayStart(LocalDate.now().toEpochDay())) / 1000.0)
         val eta = System.currentTimeMillis() + (sec * 1000).toLong()
         _state.update { it?.copy(progress = g, pos = p, bearing = if (l.hasBearing()) l.bearing else it.bearing, arriveAt = eta, late = checkLate(st, sec)) }
+        checkWeather(st, p)
         if (g.arrived) arrive()
         else if (g.offRoute && job?.isActive != true && System.currentTimeMillis() - lastRoute > 8000) { sounds?.offRoute(); reroute(p) }
     }
@@ -109,8 +126,24 @@ object NavSession {
         val start = dayStart(st.day)
         val d = Timeline.build(t, st.day, traffic(st.day), start, (System.currentTimeMillis() - start) / 1000.0, legSec)
         val r = d.rows.firstOrNull { !it.stop.closed && it.stop.arrivedAt == null && it.late > 60 } ?: return null
-        if (lateTold.add(r.stop.id)) sounds?.late()
-        return "${Fmt.duration(r.late)} late for ${r.stop.name}"
+        if (lateTold.add(r.stop.id)) sounds?.warn(tr("You are running late"))
+        return tr("{0} late for {1}", Fmt.duration(r.late), r.stop.name)
+    }
+
+    /** Every 20 minutes: is there bad weather here within the hour, or at the next stop when we get there? */
+    private fun checkWeather(st: NavState, here: LatLng) {
+        val now = System.currentTimeMillis()
+        if (!store.settings.value.weather || now - weatherAt < 20 * 60_000) return
+        weatherAt = now
+        scope.launch {
+            val stop = store.trip(st.tripId)?.stops?.firstOrNull { it.id == st.stopId } ?: return@launch
+            val f = withContext(Dispatchers.IO) { weather.forecasts(listOf(here, stop.pos)) }
+            val sec = now / 1000
+            val there = (_state.value?.arriveAt ?: now) / 1000
+            val a = Weather.alarms(listOf(Weather.Spot("", here, sec) to f[0]?.at(sec), Weather.Spot("", here, sec + 3000) to f[0]?.at(sec + 3000), Weather.Spot(stop.name, stop.pos, there) to f[1]?.at(there))).firstOrNull()
+            _state.update { it?.copy(weather = a?.let { x -> Say.ahead(x) }) }
+            if (a != null && weatherTold.add(a.danger)) sounds?.warn(Say.name(a.danger) + ". " + Say.advice(a.danger))
+        }
     }
 
     private fun reroute(from: LatLng) {
@@ -120,7 +153,7 @@ object NavSession {
         lastRoute = System.currentTimeMillis()
         job = scope.launch {
             val live = withContext(Dispatchers.IO) { routing.route(listOf(from, s.pos), st.walking)?.firstOrNull() }
-            val leg = live ?: withContext(Dispatchers.IO) { savedLeg(st, from) }
+            val leg = (live ?: withContext(Dispatchers.IO) { savedLeg(st, from) })?.let { if (st.walking) Walk.calm(it) else it }
             if (leg == null || leg.points.size < 2) {
                 _state.update { if (it?.stopId == st.stopId) it.copy(offline = true, progress = null, leg = null, arriveAt = null) else it }
                 engine = null
@@ -153,8 +186,8 @@ object NavSession {
         if (st.arrived) return
         val t = store.trip(st.tripId); val s = t?.stops?.firstOrNull { it.id == st.stopId }
         val now = System.currentTimeMillis()
-        editStop { it.copy(arrivedAt = now, drivenMeters = driven) }
-        if (s != null && driven > 50) store.addLog(LogEntry(startedAt = legStart, endedAt = now, from = fromName, to = s.name, meters = driven, trip = t.name, walking = st.walking))
+        editStop { it.copy(arrivedAt = now, drivenMeters = driven, arrivedPos = last?.let { l -> LatLng(l.latitude, l.longitude) }) }
+        if (s != null && driven > 50) store.addLog(LogEntry(startedAt = legStart, endedAt = now, from = fromName, to = s.name, meters = driven, trip = t.name, walking = st.walking, reason = t.name))
         if (s != null) fromName = s.name
         _state.update { it?.copy(arrived = true) }
     }
@@ -163,7 +196,9 @@ object NavSession {
     fun done() {
         val st = _state.value ?: return
         arrive()
-        editStop { it.copy(departedAt = System.currentTimeMillis()) }
+        val now = System.currentTimeMillis()
+        editStop { it.copy(departedAt = now) }
+        store.trip(st.tripId)?.let { t -> t.stops.firstOrNull { it.id == st.stopId }?.let { s -> store.addVisit(Visit(name = s.name, pos = s.pos, arrived = s.arrivedAt ?: now, left = now, trip = t.name, note = s.note)) } }
         next(st.tripId, st.day)
     }
 
@@ -186,6 +221,7 @@ object NavSession {
 
     fun stop() {
         job?.cancel(); engine = null; sounds?.close(); sounds = null; _state.value = null; last = null
+        if (::store.isInitialized) store.driving = null
         if (::app.isInitialized) app.stopService(Intent(app, NavService::class.java))
     }
 }

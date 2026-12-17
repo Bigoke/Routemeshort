@@ -14,6 +14,8 @@ data class NavProgress(
     val offRoute: Boolean,
     val arrived: Boolean,
     val alerts: List<Alert>,
+    /** The road you are on now; [street] is the one after the turn. */
+    val road: String = "",
 )
 
 /** Follows one leg of a route from GPS fixes. No Android code, so it can be tested on its own. */
@@ -94,6 +96,7 @@ class NavEngine(private val leg: RouteLeg, private val walking: Boolean) {
             }
         }
 
+        val road = leg.steps.indices.lastOrNull { stepStart[it] <= along + 3 && leg.steps[it].street.isNotBlank() }?.let { leg.steps[it].street } ?: ""
         var secLeft = 0.0
         for (i in leg.steps.indices) {
             val b = if (i + 1 < leg.steps.size) stepStart[i + 1] else total
@@ -101,6 +104,6 @@ class NavEngine(private val leg: RouteLeg, private val walking: Boolean) {
             if (b <= along) continue
             secLeft += if (len <= 0) 0.0 else stepSec[i] * ((b - max(along, stepStart[i])) / len)
         }
-        return NavProgress(step?.turn ?: Turn.STRAIGHT, step?.exit ?: 0, step?.street ?: "", toTurn, remaining, secLeft, off && !arrived, arrived, alerts)
+        return NavProgress(step?.turn ?: Turn.STRAIGHT, step?.exit ?: 0, step?.street ?: "", toTurn, remaining, secLeft, off && !arrived, arrived, alerts, road)
     }
 }

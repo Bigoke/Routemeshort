@@ -12,13 +12,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -38,6 +44,7 @@ import za.co.houtenhuiz.routemeshort.*
 import za.co.houtenhuiz.routemeshort.core.*
 import za.co.houtenhuiz.routemeshort.data.Locator
 import za.co.houtenhuiz.routemeshort.nav.NavSession
+import za.co.houtenhuiz.routemeshort.sys.OfflineMaps
 
 @Composable
 fun TripScreen(vm: AppViewModel, id: String) {
@@ -51,7 +58,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
     val days = trip.days()
     var picked by remember { mutableStateOf<Long?>(null) }
     val day = picked?.takeIf { it in days } ?: days.firstOrNull { d -> trip.stopsOn(d).any { !it.closed } } ?: days.first()
-    var setup by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var reset by remember { mutableStateOf(false) }
+    var setup by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var reset by remember { mutableStateOf(false) }; var rename by remember { mutableStateOf(false) }
 
     // Recalculate every half minute while the trip is under way
     var tick by remember { mutableIntStateOf(0) }
@@ -92,61 +99,93 @@ fun TripScreen(vm: AppViewModel, id: String) {
         if (want.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) start() else permit.launch(want.toTypedArray())
     }
 
-    Page(trip.name, { vm.back() }, actions = {
-        IconButton({ setup = true }) { Icon(Icons.Rounded.Tune, "Route settings") }
-        Box {
-            IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("Share trip sheet (PDF)") }, { menu = false; Share.pdf(context, trip, day, plan) }, enabled = plan.rows.isNotEmpty())
-                DropdownMenuItem({ Text("Optimise again") }, { menu = false; vm.optimise(id, day) }, enabled = open.isNotEmpty())
-                DropdownMenuItem({ Text("Use again today") }, { menu = false; vm.back(); vm.duplicate(trip) })
-                if (underway) DropdownMenuItem({ Text("Clear progress") }, { menu = false; reset = true })
+    val sky by produceState<AppViewModel.Sky?>(null, trip.id, day, ready, settings.weather, vm.routeVersion, plan.rows.map { it.stop.id to (it.arrive / 1800).toInt() }) { value = vm.weatherFor(trip, day, plan) }
+    var offline by remember { mutableStateOf<Float?>(null) }
+    val sheetState = rememberBottomSheetScaffoldState()
+    Column(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val peek = maxHeight * 0.58f; val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            BottomSheetScaffold(
+                scaffoldState = sheetState, sheetPeekHeight = peek, sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), sheetContainerColor = c.surfaceContainer, sheetShadowElevation = 14.dp,
+                sheetDragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(38.dp, 5.dp).background(c.outlineVariant, CircleShape)) }, containerColor = c.surface,
+                sheetContent = {
+                    Column(Modifier.heightIn(max = maxHeight - bar - 8.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { menu = false; rename = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Raw(trip.name, Modifier.weight(1f, false), style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(Icons.Rounded.Edit, tr("Rename route"), Modifier.padding(start = 10.dp).size(18.dp), tint = c.onSurfaceVariant)
+                            }
+                            IconButton({ setup = true }) { Icon(Icons.Rounded.Tune, tr("Route settings")) }
+                        }
+                        if (days.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(18.dp, 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            days.forEach { d -> FilterChip(d == day, { picked = d }, { Raw(date(d)) }) }
+                        }
+                        if (plan.rows.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(22.dp, 8.dp, 22.dp, 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            val about = if (plan.estimated) "~" else ""
+                            Figure("${plan.rows.size}", if (plan.rows.size == 1) "stop" else "stops"); Figure(about + Fmt.km(plan.totalMeters), "distance")
+                            Figure(about + Fmt.duration(plan.totalDrive), if (trip.mode == TravelMode.WALK) "walking" else "driving")
+                            if (trip.mode == TravelMode.DRIVE) settings.fuelCost(plan.totalMeters)?.let { Figure("R" + Math.round(it), "fuel") }
+                            Figure(Fmt.clock(plan.finish), "finish")
+                        }
+                        HorizontalDivider(color = c.outlineVariant)
+                        Stops(vm, trip, day, plan, left, ready, sky, Modifier.weight(1f, false)) { setup = true }
+                    }
+                },
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    MapPane(
+                        Modifier.fillMaxSize(), markers, line, vm.here, fit = Triple(markers.map { it.id to it.pos }.toSet(), line.size > 1, vm.here == null && markers.isEmpty()), topCover = bar + 44.dp, bottomCover = peek, padding = 30,
+                        onTap = { if (it != START && it != END) vm.open(Screen.StopView(id, it)) }, onLongPress = { p -> vm.dropPin(id, p) },
+                    )
+                    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp, 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Round(Icons.AutoMirrored.Rounded.ArrowBack, tr("Back")) { vm.back() }
+                        Box {
+                            Round(Icons.Rounded.MoreVert, tr("More")) { menu = true }
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem({ Text("Fuel, food, shops or sleep") }, { menu = false; vm.open(Screen.NearbyView(za.co.houtenhuiz.routemeshort.data.Kind.FUEL)) })
+                                DropdownMenuItem({ Text("Share trip sheet (PDF)") }, { menu = false; Share.pdf(context, trip, day, plan) }, enabled = plan.rows.isNotEmpty())
+                                DropdownMenuItem({ Text("Optimise again") }, { menu = false; vm.optimise(id, day) }, enabled = open.isNotEmpty())
+                                DropdownMenuItem({ Text("Save map for offline use") }, { menu = false; offline = 0f; OfflineMaps.save(context, trip.name, line.ifEmpty { markers.map { it.pos } }, dark, { offline = it }) { ok -> offline = null; vm.message = if (ok) "The map for this route is saved. It works without signal." else "Couldn't save the map. Check your connection and try again." } }, enabled = markers.isNotEmpty() && offline == null)
+                                DropdownMenuItem({ Text("Use again today") }, { menu = false; vm.back(); vm.duplicate(trip) })
+                                if (underway) DropdownMenuItem({ Text("Clear progress") }, { menu = false; reset = true })
+                            }
+                        }
+                    }
+                    offline?.let { o -> Surface(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp), RoundedCornerShape(14.dp), c.surfaceContainer, shadowElevation = 6.dp) { Raw(tr("Saving map {0}%", (o * 100).toInt()), Modifier.padding(16.dp, 10.dp), style = MaterialTheme.typography.titleSmall) } }
+                }
             }
         }
-    }, bottom = {
-        Surface(color = c.surfaceContainerLow, shadowElevation = 6.dp) {
+        Surface(color = c.surfaceContainer, shadowElevation = 14.dp) {
             Column(Modifier.navigationBarsPadding().padding(16.dp, 12.dp)) {
                 if (vm.busy != null) Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { Text(vm.busyText, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(8.dp)); LinearProgressIndicator({ vm.busy ?: 0f }, Modifier.fillMaxWidth()) }
                     TextButton({ vm.cancelWork() }) { Text("Cancel") }
                 } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton({ vm.open(Screen.Add(id, Purpose.STOP)) }, Modifier.weight(1f).height(52.dp)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Add stops") }
+                    Cta("Add stops", Modifier.weight(1f), Icons.Rounded.Add, soft = open.isNotEmpty()) { vm.open(Screen.Add(id, Purpose.STOP)) }
                     if (open.isNotEmpty()) {
-                        if (ready) Button({ go() }, Modifier.weight(1f).height(52.dp)) { Icon(Icons.Rounded.Navigation, null); Spacer(Modifier.width(8.dp)); Text(if (underway) "Continue" else "Start") }
-                        else Button({ vm.optimise(id, day) }, Modifier.weight(1f).height(52.dp)) { Icon(Icons.Rounded.Route, null); Spacer(Modifier.width(8.dp)); Text("Optimise") }
+                        if (ready) Cta(if (underway) "Continue" else "Start", Modifier.weight(1f), Icons.Rounded.Navigation) { go() }
+                        else Cta("Optimise", Modifier.weight(1f), Icons.Rounded.Route) { vm.optimise(id, day) }
                     }
                 }
             }
         }
-    }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            MapPane(
-                Modifier.fillMaxWidth().weight(0.4f), markers, line, vm.here, fit = Triple(markers.map { it.id to it.pos }.toSet(), line.size > 1, vm.here == null && markers.isEmpty()),
-                onTap = { if (it != START && it != END) vm.open(Screen.StopView(id, it)) },
-                onLongPress = { p -> vm.dropPin(id, p) },
-            )
-            if (days.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                days.forEach { d -> FilterChip(d == day, { picked = d }, { Text(date(d)) }) }
-            }
-            if (plan.rows.isNotEmpty()) Row(Modifier.fillMaxWidth().background(c.surfaceContainer).padding(20.dp, 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                val a = if (plan.estimated) "~" else ""
-                Figure(plan.rows.size.toString(), if (plan.rows.size == 1) "stop" else "stops"); Figure(a + Fmt.km(plan.totalMeters), "distance")
-                Figure(a + Fmt.duration(plan.totalDrive), if (trip.mode == TravelMode.WALK) "walking" else "driving"); Figure(Fmt.clock(plan.finish), "finish")
-            }
-            Stops(vm, trip, day, plan, left, ready, Modifier.weight(0.6f)) { setup = true }
-        }
     }
     if (setup) SetupSheet(vm, trip) { setup = false }
+    if (rename) InputDialog("Rename route", trip.name, "Route name", "Save", { rename = false }) { n -> vm.editTrip(id, false) { it.copy(name = n) } }
     if (reset) AskDialog("Clear progress?", "Arrival and departure times for this route are removed, so you can start it again.", "Clear", { reset = false }) { vm.resetProgress(id) }
 }
 
 @Composable
+private fun Round(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) =
+    Surface(onClick, shape = RoundedCornerShape(15.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 5.dp) { Icon(icon, label, Modifier.padding(12.dp)) }
+
+@Composable
 private fun Figure(v: String, l: String) = Column {
-    Text(v, style = TimeStyle); Text(l, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Raw(v, style = TimeStyle.copy(fontSize = 19.sp)); Text(l, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun Stops(vm: AppViewModel, trip: Trip, day: Long, plan: DayTimeline, left: List<Stop>, ready: Boolean, modifier: Modifier, onSetup: () -> Unit) {
+private fun Stops(vm: AppViewModel, trip: Trip, day: Long, plan: DayTimeline, left: List<Stop>, ready: Boolean, sky: AppViewModel.Sky?, modifier: Modifier, onSetup: () -> Unit) {
     val c = MaterialTheme.colorScheme
     var order by remember { mutableStateOf(plan.rows.map { it.stop.id }) }
     var dragging by remember { mutableStateOf(false) }
@@ -161,24 +200,25 @@ private fun Stops(vm: AppViewModel, trip: Trip, day: Long, plan: DayTimeline, le
     }
     LazyColumn(modifier.fillMaxWidth(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
         if (plan.rows.isNotEmpty() && !ready) item { Notice("The order isn't optimised yet, so these times are rough.", true, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp)) }
+        sky?.alarms?.take(3)?.forEach { a -> item(key = "alarm-${a.danger}") { Notice(Say.alarm(a) + " " + Say.advice(a.danger), true, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), icon(a.danger)) } }
         item {
             Row(Modifier.fillMaxWidth().clickable(onClick = onSetup).padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(34.dp), Alignment.Center) { Icon(Icons.Rounded.TripOrigin, null, Modifier.size(20.dp), tint = c.onSurfaceVariant) }
+                Box(Modifier.width(34.dp).spine(c.primary, up = false, down = plan.rows.isNotEmpty()), Alignment.Center) { Icon(Icons.Rounded.TripOrigin, null, Modifier.size(22.dp).background(c.surfaceContainer, CircleShape), tint = c.primary) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(trip.start?.name ?: "Start from my location", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Leave ${dateLong(day).replace("Today", "today").replace("Tomorrow", "tomorrow")}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    Raw(trip.start?.name ?: tr("Start from my location"), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Raw(tr("Leave {0}", dateLong(day).replaceFirstChar { it.lowercase() }), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 }
-                Text(Fmt.clock(plan.start), style = TimeStyle)
+                Raw(Fmt.clock(plan.start), style = TimeStyle)
             }
         }
         itemsIndexed(order.filter { it in rows }, key = { _, k -> k }) { i, k ->
             val r = rows.getValue(k)
             ReorderableItem(drag, k) { up ->
-                Surface(color = if (up) c.surfaceContainerHigh else c.surface, shadowElevation = if (up) 8.dp else 0.dp) {
-                    StopRow(i + 1, r, { vm.open(Screen.StopView(trip.id, k)) }) {
+                Surface(color = if (up) c.surfaceContainerHigh else c.surfaceContainer, shadowElevation = if (up) 8.dp else 0.dp) {
+                    StopRow(i + 1, r, sky?.at?.get(k), i < order.size - 1 || plan.endArrive != null, { vm.open(Screen.StopView(trip.id, k)) }) {
                         if (!r.stop.closed && r.stop.arrivedAt == null) Icon(
-                            Icons.Rounded.DragHandle, "Move ${r.stop.name}",
+                            Icons.Rounded.DragHandle, tr("Move {0}", r.stop.name),
                             Modifier.draggableHandle(
                                 onDragStarted = { dragging = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
                                 onDragStopped = { dragging = false; vm.reorder(trip.id, day, order) },
@@ -191,45 +231,61 @@ private fun Stops(vm: AppViewModel, trip: Trip, day: Long, plan: DayTimeline, le
         plan.endArrive?.let { e ->
             item {
                 Row(Modifier.fillMaxWidth().clickable(onClick = onSetup).padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(34.dp), Alignment.Center) { Icon(Icons.Rounded.SportsScore, null, tint = c.onSurfaceVariant) }
+                    Box(Modifier.width(34.dp).spine(c.primary, up = true, down = false), Alignment.Center) { Icon(Icons.Rounded.SportsScore, null, Modifier.background(c.surfaceContainer, CircleShape), tint = c.primary) }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("${Fmt.duration(plan.endDrive)}  ·  ${Fmt.km(plan.endMeters)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                        Text(if (trip.endMode == EndMode.RETURN) "Back at ${trip.start?.name ?: "start"}" else trip.end?.name ?: "End", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Raw("${Fmt.duration(plan.endDrive)}  ·  ${Fmt.km(plan.endMeters)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        Raw(if (trip.endMode == EndMode.RETURN) tr("Back at {0}", trip.start?.name ?: tr("start")) else trip.end?.name ?: tr("End point"), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(Fmt.clock(e), style = TimeStyle)
+                    Raw(Fmt.clock(e), style = TimeStyle)
                 }
             }
         }
         if (left.isNotEmpty()) {
             item { Label("Not visited") }
             itemsIndexed(left, key = { _, s -> "left-" + s.id }) { _, s ->
-                Line(Icons.Rounded.RemoveCircleOutline, s.name, if (s.skipped) "Skipped" else "Optional, didn't fit the day", onClick = { vm.open(Screen.StopView(trip.id, s.id)) })
+                Line(Icons.Rounded.RemoveCircleOutline, s.name, if (s.skipped) "Skipped" else "Optional, didn't fit the day", raw = true, onClick = { vm.open(Screen.StopView(trip.id, s.id)) })
             }
         }
         if (plan.rows.isEmpty() && left.isEmpty()) item { Text("Add the places you need to visit, in any order.", Modifier.padding(20.dp), color = c.onSurfaceVariant) }
     }
 }
 
+/** The line that joins the stops, like the line on a strip map. */
+private fun Modifier.spine(color: Color, up: Boolean, down: Boolean) = drawBehind {
+    val x = size.width / 2; val w = 4.dp.toPx(); val far = 60.dp.toPx()
+    if (up) drawLine(color.copy(alpha = 0.35f), Offset(x, -far), Offset(x, size.height / 2), w)
+    if (down) drawLine(color.copy(alpha = 0.35f), Offset(x, size.height / 2), Offset(x, size.height + far), w)
+}
+
 @Composable
-private fun StopRow(n: Int, r: Row, onClick: () -> Unit, handle: @Composable () -> Unit) {
+private fun StopRow(n: Int, r: Row, sky: Hour?, more: Boolean, onClick: () -> Unit, handle: @Composable () -> Unit) {
     val c = MaterialTheme.colorScheme; val s = r.stop; val late = r.late > 60 && !s.closed
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(34.dp).background(if (s.closed) c.surfaceVariant else if (s.approx) c.tertiary else c.primary, CircleShape), Alignment.Center) {
-            if (s.closed) Icon(Icons.Rounded.Check, "Done", Modifier.size(20.dp), tint = c.onSurfaceVariant)
-            else Text("$n", fontFamily = Sign, fontSize = if (n > 99) 13.sp else 17.sp, color = if (s.approx) c.onTertiary else c.onPrimary)
+    Row(Modifier.fillMaxWidth().clipToBounds().clickable(onClick = onClick).padding(start = 20.dp, top = 11.dp, bottom = 11.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(34.dp).spine(c.primary, true, more), Alignment.Center) {
+            Box(Modifier.size(34.dp).background(if (s.closed) c.surfaceContainerHighest else if (s.approx) c.tertiary else c.primary, CircleShape), Alignment.Center) {
+                if (s.closed) Icon(Icons.Rounded.Check, tr("Done"), Modifier.size(20.dp), tint = c.onSurfaceVariant)
+                else Raw("$n", style = MaterialTheme.typography.titleSmall, fontSize = if (n > 99) 12.sp else 16.sp, color = if (s.approx) c.onTertiary else c.onPrimary)
+            }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text("${if (r.estimated) "~" else ""}${Fmt.duration(r.driveSec)}  ·  ${Fmt.km(r.meters)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-            Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val info = listOfNotNull("${Fmt.duration(s.visitMin * 60.0)} visit", window(s.from, s.to), if (r.wait > 60) "wait ${Fmt.duration(r.wait)}" else null, s.contact.ifBlank { null }).joinToString("  ·  ")
-            Text(info, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (s.approx && !s.closed) Text("Check this pin", style = MaterialTheme.typography.bodySmall, color = c.tertiary)
-            if (late) Text("${Fmt.duration(r.late)} late", style = MaterialTheme.typography.bodySmall, color = c.error)
+            Raw("${if (r.estimated) "~" else ""}${Fmt.duration(r.driveSec)}  ·  ${Fmt.km(r.meters)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            Raw(s.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val info = listOfNotNull(tr("{0} visit", Fmt.duration(s.visitMin * 60.0)), window(s.from, s.to), if (r.wait > 60) tr("wait {0}", Fmt.duration(r.wait)) else null, s.contact.ifBlank { null },
+                if (s.parcels.isNotEmpty()) tr("{0} parcels", s.parcels.size) else null).joinToString("  ·  ")
+            Raw(info, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (s.approx && !s.closed) Text("Check this pin", style = MaterialTheme.typography.labelMedium, color = c.tertiary)
+            if (late) Raw(tr("{0} late", Fmt.duration(r.late)), style = MaterialTheme.typography.labelMedium, color = c.error)
         }
         Spacer(Modifier.width(8.dp))
-        Text(Fmt.clock(r.arrive), style = TimeStyle, color = if (late) c.error else Color.Unspecified)
+        Column(horizontalAlignment = Alignment.End) {
+            Raw(Fmt.clock(r.arrive), style = TimeStyle, color = if (late) c.error else Color.Unspecified)
+            if (sky != null && !s.closed) Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon(Weather.sky(sky.code)), Say.sky(Weather.sky(sky.code)), Modifier.size(16.dp), tint = if (Weather.dangers(sky).isNotEmpty()) c.tertiary else c.onSurfaceVariant); Spacer(Modifier.width(4.dp))
+                Raw("${Math.round(sky.temp)}°", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            }
+        }
         Box(Modifier.width(48.dp), Alignment.Center) { handle() }
     }
 }
@@ -239,7 +295,7 @@ private fun SetupSheet(vm: AppViewModel, trip: Trip, onClose: () -> Unit) {
     var ask by remember { mutableStateOf("") }
     var name by remember { mutableStateOf(trip.name) }
     fun edit(re: Boolean, f: (Trip) -> Trip) = vm.editTrip(trip.id, re, f)
-    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true)) {
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             OutlinedTextField(name, { n -> name = n; if (n.isNotBlank()) edit(false) { it.copy(name = n) } }, Modifier.fillMaxWidth().padding(20.dp, 0.dp), label = { Text("Route name") }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             Spacer(Modifier.height(12.dp))
@@ -254,13 +310,32 @@ private fun SetupSheet(vm: AppViewModel, trip: Trip, onClose: () -> Unit) {
                 if (m == EndMode.PLACE && trip.end == null) { onClose(); vm.open(Screen.Add(trip.id, Purpose.END)) } else edit(true) { it.copy(endMode = m) }
             }
             if (trip.endMode == EndMode.PLACE) Line(Icons.Rounded.SportsScore, trip.end?.name ?: "Choose a place", trip.end?.address, onClick = { onClose(); vm.open(Screen.Add(trip.id, Purpose.END)) })
-            Line(Icons.Rounded.HourglassBottom, "Finish before", trip.finishBy?.let { Fmt.clockMin(it) + ", optional stops are left out if needed" } ?: "No limit", onClick = { ask = "finish" })
+            Line(Icons.Rounded.HourglassBottom, "Finish before", trip.finishBy?.let { tr("{0}, optional stops are left out if needed", Fmt.clockMin(it)) } ?: "No limit", onClick = { ask = "finish" })
+            Line(Icons.Rounded.Repeat, "Repeat", trip.repeat?.let { Say.repeat(it) } ?: "Never", onClick = { ask = "repeat" })
             Spacer(Modifier.height(20.dp))
         }
     }
+    if (ask == "repeat") RepeatDialog(trip, { ask = "" }) { r -> vm.editTrip(trip.id, false) { it.copy(repeat = r, series = if (r == null) it.series else it.series ?: newId()) } }
     when (ask) {
         "date" -> DateDialog(trip.date, { ask = "" }) { d -> edit(true) { it.copy(date = d) } }
         "depart" -> TimeDialog("Leave at", trip.departMin, null, { ask = "" }) { m -> edit(trip.finishBy != null || trip.stops.any { it.from != null || it.to != null }) { it.copy(departMin = m) } }
         "finish" -> TimeDialog("Finish before", trip.finishBy ?: (17 * 60), { edit(true) { it.copy(finishBy = null) } }, { ask = "" }) { m -> edit(true) { it.copy(finishBy = m) } }
     }
+}
+
+@Composable
+private fun RepeatDialog(t: Trip, onClose: () -> Unit, set: (Repeat?) -> Unit) {
+    val d = java.time.LocalDate.ofEpochDay(t.date); val w = d.dayOfWeek.value
+    var every by remember { mutableStateOf(t.repeat?.every) }; var days by remember { mutableStateOf(t.repeat?.days?.ifEmpty { null } ?: setOf(w)) }
+    var nth by remember { mutableIntStateOf(t.repeat?.nth ?: ((d.dayOfMonth - 1) / 7 + 1)) }
+    AlertDialog(onClose, title = { Text("Repeat this route", style = MaterialTheme.typography.titleLarge) }, text = {
+        Column {
+            for ((e, l) in listOf(null to "Never", Every.WEEK to "Every week", Every.MONTH_WEEKDAY to "Every month on a weekday", Every.MONTH_DAY to "Every month on a date"))
+                Row(Modifier.fillMaxWidth().clickable { every = e; if (e == Every.MONTH_DAY) nth = d.dayOfMonth else if (e == Every.MONTH_WEEKDAY) { nth = (d.dayOfMonth - 1) / 7 + 1; days = setOf(w) } }, verticalAlignment = Alignment.CenterVertically) { RadioButton(every == e, null, Modifier.padding(12.dp)); Text(l) }
+            if (every == Every.WEEK) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Say.days.forEachIndexed { i, n -> FilterChip(i + 1 in days, { days = if (i + 1 in days && days.size > 1) days - (i + 1) else days + (i + 1) }, { Text(n) }) }
+            }
+            if (every != null) Raw(Say.repeat(Repeat(every!!, days, nth)), Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }, confirmButton = { TextButton({ set(every?.let { Repeat(it, if (it == Every.MONTH_DAY) emptySet() else days, nth) }); onClose() }) { Text("Save") } }, dismissButton = { TextButton(onClose) { Text("Cancel") } })
 }

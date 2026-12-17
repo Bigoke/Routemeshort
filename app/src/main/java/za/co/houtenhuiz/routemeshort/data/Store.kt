@@ -14,11 +14,14 @@ import org.json.JSONObject
 import za.co.houtenhuiz.routemeshort.core.*
 import java.io.File
 
-enum class Voice { OFF, ENGLISH, AFRIKAANS }
+enum class Voice { ENGLISH, AFRIKAANS }
+enum class Prompt { SOUND, VOICE, BOTH, SILENT }
+enum class AppLang { ENGLISH, AFRIKAANS }
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 enum class Field(val label: String) {
     TIME("Arrive between"), DATE("Date"), PRIORITY("Priority"), LOCK("Place in route"),
-    CONTACT("Contact person"), PHONE("Phone"), NOTE("Note"), PHOTO("Photo")
+    CONTACT("Contact person"), PHONE("Phone"), EMAIL("Email"), NOTE("Note"),
+    TICKS("Tick list"), PARCELS("Parcels"), SIGN("Signature"), PHOTO("Photo")
 }
 
 data class Settings(
@@ -26,27 +29,42 @@ data class Settings(
     val basePercent: Int = 10,
     val peakPercent: Int = 30,
     val defaultVisit: Int = 15,
-    val voice: Voice = Voice.OFF,
-    val sound: Boolean = true,
+    val voice: Voice = Voice.ENGLISH,
+    val drivePrompt: Prompt = Prompt.SOUND,
+    val walkPrompt: Prompt = Prompt.SOUND,
     val vibrate: Boolean = true,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val southAfricaOnly: Boolean = true,
     val phoneLookup: Boolean = true,
-    val showStreet: Boolean = false,
+    val showStreet: Boolean = true,
+    val lang: AppLang = AppLang.ENGLISH,
+    val weather: Boolean = true,
+    /** Litres per 100 km and the price of a litre; 0 hides the cost. */
+    val litres: Double = 0.0,
+    val price: Double = 0.0,
+    val vehicle: String = "",
+    val reg: String = "",
+    val odometer: Map<Int, Odometer> = emptyMap(),
+    val backupFolder: String? = null,
+    val lastBackup: Long = 0,
     val fields: Set<Field> = emptySet(),
     val customNames: List<String> = emptyList(),
     val home: Place? = null,
-)
+) {
+    fun prompt(walking: Boolean) = if (walking) walkPrompt else drivePrompt
+    fun fuelCost(meters: Double): Double? = if (litres > 0 && price > 0) meters / 100_000 * litres * price else null
+}
 
 data class LogEntry(
     val id: String = newId(), val startedAt: Long, val endedAt: Long,
     val from: String, val to: String, val meters: Double, val trip: String, val walking: Boolean = false,
+    val business: Boolean = true, val reason: String = "",
 )
 
 data class SavedRoute(val ids: List<String>, val legs: List<RouteLeg>)
 
 /** Everything lives in small JSON files in the app's private storage. */
-class Store private constructor(context: Context) {
+class Store private constructor(private val context: Context) {
     private val dir = File(context.filesDir, "data").apply { mkdirs() }
     private val routes = File(context.filesDir, "routes").apply { mkdirs() }
     val photos = File(context.filesDir, "photos").apply { mkdirs() }
@@ -56,12 +74,14 @@ class Store private constructor(context: Context) {
     private val _trips = MutableStateFlow(load("trips", Json::trip))
     private val _places = MutableStateFlow(load("places", Json::place))
     private val _log = MutableStateFlow(load("log", Json::log))
+    private val _visits = MutableStateFlow(load("visits", Json::visit))
     private val _settings = MutableStateFlow(
         runCatching { Json.settings(JSONObject(read("settings")!!)) }.getOrDefault(Settings())
     )
     val trips: StateFlow<List<Trip>> = _trips
     val places: StateFlow<List<Place>> = _places
     val log: StateFlow<List<LogEntry>> = _log
+    val visits: StateFlow<List<Visit>> = _visits
     val settings: StateFlow<Settings> = _settings
 
     private fun file(n: String) = AtomicFile(File(dir, "$n.json"))
@@ -77,21 +97,23 @@ class Store private constructor(context: Context) {
         }
     }
 
+    private fun saveTrips() { save("trips") { Json.array(_trips.value, Json::trip).toString() }; za.co.houtenhuiz.routemeshort.sys.NextStopWidget.refresh(context) }
+
     fun trip(id: String) = _trips.value.firstOrNull { it.id == id }
 
     fun putTrip(t: Trip) {
         _trips.update { l -> if (l.any { it.id == t.id }) l.map { if (it.id == t.id) t else it } else l + t }
-        save("trips") { Json.array(_trips.value, Json::trip).toString() }
+        saveTrips()
     }
 
     fun editTrip(id: String, f: (Trip) -> Trip) {
         _trips.update { l -> l.map { if (it.id == id) f(it) else it } }
-        save("trips") { Json.array(_trips.value, Json::trip).toString() }
+        saveTrips()
     }
 
     fun removeTrip(id: String) {
         _trips.update { l -> l.filter { it.id != id } }
-        save("trips") { Json.array(_trips.value, Json::trip).toString() }
+        saveTrips()
         io.launch { routes.listFiles { f -> f.name.startsWith(id) }?.forEach { it.delete() } }
     }
 
@@ -114,6 +136,14 @@ class Store private constructor(context: Context) {
     fun removePlace(id: String) { _places.update { l -> l.filter { it.id != id } }; savePlaces() }
     private fun savePlaces() = save("places") { Json.array(_places.value, Json::place).toString() }
 
+    fun addVisit(v: Visit) { _visits.update { (it + v).takeLast(5000) }; save("visits") { Json.array(_visits.value, Json::visit).toString() } }
+
+    /** Which trip is being driven, so it can carry on after Android closed the app. */
+    var driving: Pair<String, Long>?
+        get() = runCatching { JSONObject(File(dir, "driving.json").readText()).let { it.getString("trip") to it.getLong("day") } }.getOrNull()
+        set(v) { File(dir, "driving.json").let { f -> if (v == null) f.delete() else f.writeText(JSONObject().put("trip", v.first).put("day", v.second).toString()) } }
+
+    fun putLog(e: LogEntry) { _log.update { l -> if (l.any { it.id == e.id }) l.map { if (it.id == e.id) e else it } else l + e }; saveLog() }
     fun addLog(e: LogEntry) { _log.update { it + e }; saveLog() }
     fun removeLog(id: String) { _log.update { l -> l.filter { it.id != id } }; saveLog() }
     private fun saveLog() = save("log") { Json.array(_log.value, Json::log).toString() }
@@ -133,7 +163,7 @@ class Store private constructor(context: Context) {
     fun backup(): String = JSONObject()
         .put("app", "Route Me Short").put("developer", "Houtenhuiz Development Studio").put("version", 1)
         .put("trips", Json.array(_trips.value, Json::trip)).put("places", Json.array(_places.value, Json::place))
-        .put("log", Json.array(_log.value, Json::log)).put("settings", Json.settings(_settings.value.copy(orsKey = "")))
+        .put("log", Json.array(_log.value, Json::log)).put("visits", Json.array(_visits.value, Json::visit)).put("settings", Json.settings(_settings.value.copy(orsKey = "")))
         .toString(1)
 
     /** Merges a backup into what is already here. Items in the backup win when both have the same one. */
@@ -143,14 +173,38 @@ class Store private constructor(context: Context) {
         val t = Json.list(o.getJSONArray("trips"), Json::trip)
         val p = Json.list(o.getJSONArray("places"), Json::place)
         val g = Json.list(o.getJSONArray("log"), Json::log)
+        val v = o.optJSONArray("visits")?.let { Json.list(it, Json::visit) } ?: emptyList()
         val s = o.optJSONObject("settings")?.let { Json.settings(it) }
         _trips.update { l -> l.filter { x -> t.none { it.id == x.id } } + t }
         _places.update { l -> l.filter { x -> p.none { it.id == x.id } } + p }
         _log.update { l -> l.filter { x -> g.none { it.id == x.id } } + g }
-        save("trips") { Json.array(_trips.value, Json::trip).toString() }
-        savePlaces(); saveLog()
-        if (s != null) editSettings { s.copy(orsKey = it.orsKey) }
+        saveTrips()
+        _visits.update { l -> l.filter { x -> v.none { it.id == x.id } } + v }
+        savePlaces(); saveLog(); save("visits") { Json.array(_visits.value, Json::visit).toString() }
+        if (s != null) editSettings { s.copy(orsKey = it.orsKey, backupFolder = it.backupFolder, lastBackup = it.lastBackup) }
         return t.size
+    }
+
+    /** A zip with everything, photos and signatures included. */
+    fun backupZip(out: java.io.OutputStream) = java.util.zip.ZipOutputStream(out).use { z ->
+        z.putNextEntry(java.util.zip.ZipEntry("backup.json")); z.write(backup().encodeToByteArray()); z.closeEntry()
+        photos.listFiles()?.forEach { f -> z.putNextEntry(java.util.zip.ZipEntry("photos/" + f.name)); f.inputStream().use { it.copyTo(z) }; z.closeEntry() }
+    }
+
+    /** Takes a zip backup, or the plain file that version 1.0 made. */
+    fun restoreAny(input: java.io.InputStream): Int {
+        val b = java.io.BufferedInputStream(input); b.mark(4); val zip = b.read() == 'P'.code; b.reset()
+        if (!zip) return restore(b.readBytes().decodeToString())
+        var text: String? = null
+        java.util.zip.ZipInputStream(b).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                if (e.name == "backup.json") text = z.readBytes().decodeToString()
+                // Only the file name is used, so a damaged backup can't write outside the photo folder
+                else if (e.name.startsWith("photos/") && !e.isDirectory) File(photos, File(e.name).name).outputStream().use { z.copyTo(it) }
+            }
+        }
+        return restore(requireNotNull(text))
     }
 
     companion object {
