@@ -24,6 +24,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -48,6 +49,9 @@ data class Marker(val id: String, val label: String, val pos: LatLng, val color:
 
 private fun pt(p: LatLng) = Point.fromLngLat(p.lng, p.lat)
 
+private fun routeData(l: List<LatLng>) = FeatureCollection.fromFeatures(if (l.size < 2) emptyList() else listOf(Feature.fromGeometry(LineString.fromLngLats(l.map(::pt)))))
+private fun hereData(p: LatLng?) = FeatureCollection.fromFeatures(listOfNotNull(p).map { Feature.fromGeometry(pt(it)) })
+
 @Composable
 fun MapPane(
     modifier: Modifier,
@@ -71,7 +75,7 @@ fun MapPane(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val tap by rememberUpdatedState(onTap); val press by rememberUpdatedState(onLongPress); val moved by rememberUpdatedState(onMove)
-    val pins by rememberUpdatedState(markers)
+    val pins by rememberUpdatedState(markers); val route0 by rememberUpdatedState(line); val here0 by rememberUpdatedState(here)
     /** Goes up whenever the camera moves, so the pins are drawn in their new place. */
     var frame by remember { mutableIntStateOf(0) }
     val view = remember {
@@ -119,18 +123,25 @@ fun MapPane(
         map?.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/" + if (dark) "fiord" else "liberty")) { s ->
             // A style that was replaced while it was still loading must not be used
             if (mine != newest[0] || map == null) return@setStyle
-            s.addSource(GeoJsonSource("route-src")); s.addSource(GeoJsonSource("here-src"))
+            s.addSource(GeoJsonSource("route-src", routeData(route0))); s.addSource(GeoJsonSource("here-src", hereData(here0)))
             s.addLayer(LineLayer("route-edge", "route-src").withProperties(lineColor(edge), lineWidth(8.5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
             s.addLayer(LineLayer("route-line", "route-src").withProperties(lineColor(route), lineWidth(5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
             s.addLayer(CircleLayer("here", "here-src").withProperties(circleRadius(7f), circleColor(AColor.rgb(38, 110, 246)), circleStrokeWidth(3f), circleStrokeColor(AColor.WHITE)))
             style = s
         }
     }
+    // The engine can ignore data that arrives while a style is still settling, so it is sent once more
     LaunchedEffect(style, line) {
-        style?.getSourceAs<GeoJsonSource>("route-src")?.setGeoJson(FeatureCollection.fromFeatures(if (line.size < 2) emptyList() else listOf(Feature.fromGeometry(LineString.fromLngLats(line.map(::pt))))))
+        repeat(3) { k ->
+            if (k > 0) delay(1200L * k)
+            style?.getSourceAs<GeoJsonSource>("route-src")?.setGeoJson(routeData(line)); map?.triggerRepaint()
+        }
     }
     LaunchedEffect(style, here) {
-        style?.getSourceAs<GeoJsonSource>("here-src")?.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(here).map { Feature.fromGeometry(pt(it)) }))
+        repeat(2) { k ->
+            if (k > 0) delay(1200)
+            style?.getSourceAs<GeoJsonSource>("here-src")?.setGeoJson(hereData(here)); map?.triggerRepaint()
+        }
     }
     LaunchedEffect(map, fit) {
         val m = map ?: return@LaunchedEffect
