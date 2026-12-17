@@ -105,10 +105,11 @@ fun SlipScreen(vm: AppViewModel, id: String) {
     if (e == null) { LaunchedEffect(Unit) { vm.back() }; return }
     fun set(f: (Expense) -> Expense) { vm.store.slips.all.value.firstOrNull { it.id == id }?.let { vm.store.slips.put(f(it)) } }
     var ask by remember { mutableStateOf("") }
+    var big by remember { mutableStateOf(false) }
     Page("Slip", { vm.back() }, actions = { IconButton({ ask = "delete" }) { Icon(Icons.Rounded.DeleteOutline, tr("Delete")) } }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            e.photo?.let { StopPhoto(vm, it, Modifier.fillMaxWidth().padding(20.dp, 4.dp).height(220.dp).clip(MaterialTheme.shapes.large)) }
-            if (e.photo != null) Text("Compare the numbers with the photo; reading isn't perfect.", Modifier.padding(24.dp, 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            e.photo?.let { StopPhoto(vm, it, Modifier.fillMaxWidth().padding(20.dp, 4.dp).height(if (big) 620.dp else 280.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { big = !big }, whole = true) }
+            if (e.photo != null) Text("Compare the numbers with the photo; reading isn't perfect. Tap the photo to enlarge it.", Modifier.padding(24.dp, 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Chips(Spend.entries.map { it to tr(it.label) }, e.kind) { k -> set { it.copy(kind = k) } }
             Edit("Amount (R)", num(e.amount), type = KeyboardType.Decimal) { x -> set { it.copy(amount = dec(x) ?: 0.0) } }
             if (e.kind == Spend.FUEL) {
@@ -211,7 +212,7 @@ fun InvoiceScreen(vm: AppViewModel, id: String) {
             if (i.vat) Edit("Client's VAT number, if registered", i.vatNo, type = KeyboardType.Number) { x -> set { it.copy(vatNo = x.trim()) } }
             Label("What you bill")
             Group {
-                i.lines.forEachIndexed { k, l -> Line(Icons.Rounded.Notes, l.text, "${num(l.qty).ifBlank { "0" }} ${l.unit} x ${rand(l.price)}", raw = true, onClick = { line = k; ask = "line" }) { Raw(rand(l.amount), style = MaterialTheme.typography.titleSmall) } }
+                i.lines.forEachIndexed { k, l -> Line(Icons.Rounded.Notes, l.text, listOf(num(l.qty).ifBlank { "0" }, l.unit).filter { it.isNotBlank() }.joinToString(" ") + " x " + rand(l.price), raw = true, onClick = { line = k; ask = "line" }) { Raw(rand(l.amount), style = MaterialTheme.typography.titleSmall) } }
                 TextButton({ line = -1; ask = "line" }, Modifier.padding(horizontal = 8.dp)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Add a line") }
             }
             Group(Modifier.padding(top = 12.dp)) {

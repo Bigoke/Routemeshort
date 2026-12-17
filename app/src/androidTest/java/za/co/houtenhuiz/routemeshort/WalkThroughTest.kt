@@ -185,7 +185,7 @@ class WalkThroughTest {
         rule.onNodeWithText("Copy and edit").performClick(); until { vm.store.trips.value.size == 2 }; shot("copied", 4000)
         val copy = vm.store.trips.value.last(); assertEquals(6, copy.stops.size); assertTrue(copy.stops.none { it.closed || it.plan != null }); assertTrue(copy.startedAt.isEmpty() && copy.ends.isEmpty())
         rule.runOnUiThread { vm.tab(Screen.Home) }; shot("home-two"); rule.runOnUiThread { vm.store.removeTrip(copy.id); vm.tab(Screen.SettingsView) }; shot("settings-2")
-        rule.onNodeWithText("Vehicles").performScrollTo().performClick(); until { seen("Add a vehicle") }; shot("vehicles"); rule.onNodeWithText("Delivery bakkie").assertIsDisplayed()
+        rule.onNodeWithText("Vehicles").performScrollTo().performClick(); until { seen("Add a vehicle") }; shot("vehicles"); rule.runOnUiThread { vm.back() }; rule.onNodeWithText("Tell the next client").performScrollTo(); shot("settings-3"); rule.runOnUiThread { vm.open(Screen.Vehicles) }; until { seen("Add a vehicle") }; rule.onNodeWithText("Delivery bakkie").assertIsDisplayed()
         rule.runOnUiThread { vm.open(Screen.VehicleView("car")) }; shot("vehicle"); rule.onNodeWithText("Tax year 2026").performScrollTo(); shot("vehicle-2")
         rule.runOnUiThread { vm.back(); vm.back(); vm.open(Screen.DriverView("anna")) }; shot("driver")
         rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("log"); rule.onNodeWithText("Estimate from the SARS table").performClick(); shot("claim"); rule.onNodeWithText("Got it").performClick()
@@ -196,7 +196,7 @@ class WalkThroughTest {
         val ink = android.graphics.Paint(1).apply { textSize = 44f; typeface = android.graphics.Typeface.MONOSPACE }
         listOf("ENGEN NELSON MANDELA", "BLOEMFONTEIN", "Date 15/12/2026 14:32", "Diesel 50ppm", "Litres        45.32", "Price         23.40", "TOTAL     R 1060.49", "Odo 120450").forEachIndexed { i, t -> cv.drawText(t, 60f, 120f + i * 90, ink) }
         val file = java.io.File(vm.store.photos, "slip.jpg"); file.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
-        val read = kotlinx.coroutines.runBlocking { za.co.houtenhuiz.routemeshort.data.SlipScan.read(ins.targetContext, file) }; println("SLIP $read")
+        val read = kotlinx.coroutines.runBlocking { za.co.houtenhuiz.routemeshort.data.SlipScan.read(ins.targetContext, file) }; println("SLIP $read"); assertEquals(1060.49, read?.amount ?: 0.0, 0.01); assertEquals(45.32, read?.litres ?: 0.0, 0.01)
         val on = LocalDate.now().toEpochDay()
         rule.runOnUiThread {
             vm.store.slips.put(Expense("f1", "car", on - 9, Spend.FUEL, 1404.0, 60.0, 120000.0, true, "Shell Brandwag")); vm.store.slips.put(Expense("f3", "car", on - 1, Spend.REPAIR, 1850.0, supplier = "Bloem Auto Service"))

@@ -65,7 +65,7 @@
         </receiver>
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/car" />
         <meta-data android:name="androidx.car.app.minCarApiLevel" android:value="1" />
-        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui,ocr" />
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

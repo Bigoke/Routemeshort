@@ -202,7 +202,7 @@ object Share {
         heads()
         i.lines.forEach { l ->
             val lay = android.text.StaticLayout.Builder.obtain(l.text, 0, l.text.length, body, 240).build(); if (room(lay.height + 10f)) heads()
-            k.save(); k.translate(m, y - 10); lay.draw(k); k.restore()
+            k.save(); k.translate(m, y - lay.getLineBaseline(0)); lay.draw(k); k.restore()
             end(listOf(num(l.qty), l.unit).filter { it.isNotBlank() }.joinToString(" "), m + 330, body); end(money(l.price), m + 420, body); end(money(l.amount), right, body); y += lay.height + 6
         }
         room(90f); line(); y += 18

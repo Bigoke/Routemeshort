@@ -182,7 +182,7 @@ private fun Photo(vm: AppViewModel, name: String?, pick: () -> Unit, clear: () -
 }
 
 @Composable
-fun StopPhoto(vm: AppViewModel, name: String, modifier: Modifier) {
+fun StopPhoto(vm: AppViewModel, name: String, modifier: Modifier, whole: Boolean = false) {
     val img by produceState<ImageBitmap?>(null, name) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -193,5 +193,5 @@ fun StopPhoto(vm: AppViewModel, name: String, modifier: Modifier) {
             }.getOrNull()
         }
     }
-    img?.let { Image(it, "Photo of this stop", modifier, contentScale = ContentScale.Crop) }
+    img?.let { Image(it, "Photo of this stop", modifier, contentScale = if (whole) ContentScale.Fit else ContentScale.Crop) }
 }
