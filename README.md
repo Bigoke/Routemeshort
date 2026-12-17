@@ -9,7 +9,7 @@ info@houtenhuiz.co.za, +27 72 872 8080
 - **Plan**: name a route, add stops by typing, voice, pasted list, Excel or CSV file, Google Maps link, contacts or a pin on the map. No limit on stops. Routes can repeat daily, weekly or monthly.
 - **Nearby**: fuel, food, shops, places to sleep, cash and help around you or around a stop, one tap to add.
 - **Per stop**: visit time (moves every later arrival), arrival window, contact, phone, email, note, tick list, parcels with barcode scanning, photos, signature and your own fields. Earlier visits suggest the visit time.
-- **Navigation**: one arrow, one distance, street names and the arrival time, for driving and walking. Sounds, voice, both or silent. Continues after a closed app. Android Auto screen.
+- **Navigation**: one arrow, one distance, street names and the arrival time, for driving and walking. Sounds, voice, both or silent. Continues after a closed app. An Android Auto screen is included, but real cars only show it when the app is installed through Google Play (an internal test track is enough).
 - **Weather**: forecast at the time you reach each stop, with warnings for storms, heavy rain, strong wind, fog, heat and frost. These are worked out from the forecast and are not official warnings.
 - **Records**: proof of visit as PDF, and a travel logbook by South African tax year as Excel or PDF, with business and private trips, reasons, odometer readings and fuel cost.
 - **Safety**: daily backup to a folder of your choice, including photos. Offline map download. Home screen widget. English and Afrikaans.
