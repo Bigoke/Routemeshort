@@ -39,13 +39,13 @@ class WeatherService {
     }
 }
 
-enum class Kind(val label: String, val filter: String) {
-    FUEL("Fuel", "[amenity=fuel]"),
-    FOOD("Food", "[amenity~\"^(restaurant|fast_food|cafe)$\"]"),
-    SHOPS("Shops", "[shop~\"^(supermarket|convenience|mall|department_store|bakery|butcher|hardware|doityourself|general|clothes)$\"]"),
-    SLEEP("Sleep", "[tourism~\"^(hotel|guest_house|motel|hostel|chalet|apartment|camp_site)$\"]"),
-    CASH("Cash", "[amenity~\"^(atm|bank)$\"]"),
-    HELP("Help", "[amenity~\"^(hospital|clinic|doctors|pharmacy|police)$\"]"),
+enum class Kind(val label: String, val filter: String, val tags: List<String>) {
+    FUEL("Fuel", "[amenity=fuel]", listOf("amenity:fuel")),
+    FOOD("Food", "[amenity~\"^(restaurant|fast_food|cafe)$\"]", listOf("amenity:restaurant", "amenity:fast_food", "amenity:cafe")),
+    SHOPS("Shops", "[shop~\"^(supermarket|convenience|mall|department_store|bakery|butcher|hardware|doityourself|general|clothes)$\"]", listOf("shop:supermarket", "shop:convenience", "shop:mall", "shop:hardware", "shop:bakery", "shop:butcher")),
+    SLEEP("Sleep", "[tourism~\"^(hotel|guest_house|motel|hostel|chalet|apartment|camp_site)$\"]", listOf("tourism:hotel", "tourism:guest_house", "tourism:motel", "tourism:hostel", "tourism:chalet")),
+    CASH("Cash", "[amenity~\"^(atm|bank)$\"]", listOf("amenity:atm", "amenity:bank")),
+    HELP("Help", "[amenity~\"^(hospital|clinic|doctors|pharmacy|police)$\"]", listOf("amenity:hospital", "amenity:clinic", "amenity:doctors", "amenity:pharmacy", "amenity:police")),
 }
 
 data class Spot(val name: String, val type: String, val address: String, val phone: String, val hours: String, val web: String, val pos: LatLng, val meters: Double)
@@ -55,6 +55,20 @@ object Nearby {
     private val servers = listOf("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
     private var best = 0
     private val cache = HashMap<String, List<Spot>>()
+
+    /** A fast first list from Photon: names, places and distances, without opening hours or phone numbers. */
+    suspend fun quick(kind: Kind, at: LatLng): List<Spot> =
+        photon(JSONObject(Http.get("https://photon.komoot.io/reverse?lat=${f(at.lat)}&lon=${f(at.lng)}&radius=50&limit=40&lang=en" + kind.tags.joinToString("") { "&osm_tag=$it" })), at)
+
+    fun photon(o: JSONObject, at: LatLng): List<Spot> {
+        val a = o.getJSONArray("features")
+        return (0 until a.length()).map { i ->
+            val x = a.getJSONObject(i); val p = x.getJSONObject("properties"); val c = x.getJSONObject("geometry").getJSONArray("coordinates")
+            fun s(k: String) = p.optString(k).takeIf { !it.contains(Regex("Ward \\d")) }.orEmpty()
+            val type = s("osm_value").replace('_', ' ').replaceFirstChar { it.uppercase() }; val pos = LatLng(c.getDouble(1), c.getDouble(0))
+            Spot(s("name").ifBlank { type }, type, listOf(listOf(s("housenumber"), s("street")).filter { it.isNotBlank() }.joinToString(" "), s("district"), s("city")).filter { it.isNotBlank() }.joinToString(", "), "", "", "", pos, Geo.distance(at, pos))
+        }.sortedBy { it.meters }
+    }
 
     /** Looks close by first and further out when a small town has little. */
     suspend fun find(kind: Kind, at: LatLng): List<Spot> {

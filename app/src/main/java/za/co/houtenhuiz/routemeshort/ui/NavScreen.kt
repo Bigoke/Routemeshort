@@ -204,7 +204,7 @@ fun TurnArrow(turn: Turn, exit: Int, color: Color, modifier: Modifier) {
                 Turn.ROUNDABOUT -> {
                     // Traffic circles run clockwise when driving on the left
                     drawLine(color, Offset(100f, 198f), Offset(100f, 158f), 22f)
-                    drawArc(color, 80f, 268f, false, Offset(38f, 36f), Size(124f, 124f), style = Stroke(20f))
+                    drawArc(color, 84f, 264f, false, Offset(38f, 36f), Size(124f, 124f), style = Stroke(20f))
                     head(160f, 126f, 176f, color, 0.8f)
                 }
                 Turn.ARRIVE -> { drawCircle(color, 70f, Offset(100f, 100f), style = Stroke(20f)); drawCircle(color, 28f, Offset(100f, 100f)) }

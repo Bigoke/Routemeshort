@@ -37,7 +37,10 @@ fun NearbyScreen(vm: AppViewModel, s: Screen.NearbyView) {
     LaunchedEffect(Unit) { if (vm.town == null) vm.locate() }
     LaunchedEffect(kind, here != null, retry) {
         found = null; failed = false
-        if (here != null) try { found = withContext(Dispatchers.IO) { Nearby.find(kind, here) } } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = true }
+        if (here == null) return@LaunchedEffect
+        // Two sources: the quick list first, then the fuller one with phone numbers and hours when its server answers
+        try { found = withContext(Dispatchers.IO) { Nearby.quick(kind, here) }.ifEmpty { null } } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        try { withContext(Dispatchers.IO) { Nearby.find(kind, here) }.let { if (it.isNotEmpty() || found == null) found = it } } catch (e: CancellationException) { throw e } catch (e: Exception) { if (found == null) failed = true }
     }
     Page("Nearby", if (vm.stack.size > 1) ({ vm.back() }) else null) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {

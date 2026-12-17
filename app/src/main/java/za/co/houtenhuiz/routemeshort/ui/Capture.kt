@@ -40,6 +40,7 @@ import java.io.File
 /** Full-screen signing area. Saves a black-on-white picture and the signer's name. */
 @Composable
 fun SignDialog(vm: AppViewModel, name: String, onDismiss: () -> Unit, onSigned: (String, String) -> Unit) {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val lines = remember { mutableStateListOf<List<Offset>>() }; var now by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var who by remember { mutableStateOf(name) }; var size by remember { mutableStateOf(IntSize.Zero) }; val scope = rememberCoroutineScope()
     fun path(l: List<Offset>) = Path().apply {
@@ -55,7 +56,7 @@ fun SignDialog(vm: AppViewModel, name: String, onDismiss: () -> Unit, onSigned: 
                 Box(Modifier.weight(1f).fillMaxWidth().background(Color.White, MaterialTheme.shapes.large).border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)) {
                     Canvas(Modifier.fillMaxSize().testTag("sign").onSizeChanged { size = it }.pointerInput(Unit) {
                         awaitEachGesture {
-                            val d = awaitFirstDown(); d.consume(); now = listOf(d.position)
+                            val d = awaitFirstDown(); d.consume(); focus.clearFocus(); now = listOf(d.position)
                             while (true) { val e = awaitPointerEvent(); val p = e.changes.firstOrNull { it.id == d.id } ?: break; if (!p.pressed) break; now = now + p.historical.map { it.position } + p.position; p.consume() }
                             lines += now; now = emptyList()
                         }

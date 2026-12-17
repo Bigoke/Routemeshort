@@ -222,6 +222,6 @@ object NavSession {
     fun stop() {
         job?.cancel(); engine = null; sounds?.close(); sounds = null; _state.value = null; last = null
         if (::store.isInitialized) store.driving = null
-        if (::app.isInitialized) app.stopService(Intent(app, NavService::class.java))
+        // The service watches the state and stops itself. Stopping it from here could hit it before it has started.
     }
 }

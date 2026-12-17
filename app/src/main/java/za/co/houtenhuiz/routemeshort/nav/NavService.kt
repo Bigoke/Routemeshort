@@ -29,10 +29,16 @@ class NavService : Service() {
         override fun onLocationResult(r: LocationResult) { r.lastLocation?.let { NavSession.onLocation(it) } }
     }
 
+    private var newest = 0
+
+    /** Ends the service, unless a newer start is already on its way. */
+    private fun finish() = stopSelfResult(newest)
+
     override fun onBind(i: Intent?): IBinder? = null
 
     @SuppressLint("MissingPermission", "WakelockTimeout")
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+        newest = id
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CH, "Navigation", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) }
         )
@@ -42,9 +48,9 @@ class NavService : Service() {
             // Android may refuse to restart GPS in the background. The drive is kept, and opening the app continues it.
             if (NavSession.state.value != null) NavSession.stop()
             else if (Store.get(this).driving != null) runCatching { getSystemService(NotificationManager::class.java).notify(2, note(tr("Navigation was interrupted. Tap to continue."), false)) }
-            stopSelf(); return START_NOT_STICKY
+            finish(); return START_NOT_STICKY
         }
-        if (!Locator.allowed(this) || (NavSession.state.value == null && !NavSession.resume(this))) { stopSelf(); return START_NOT_STICKY }
+        if (!Locator.allowed(this) || (NavSession.state.value == null && !NavSession.resume(this))) { finish(); return START_NOT_STICKY }
         if (wake == null) {
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RouteMeShort:nav").apply { acquire() }
             client.requestLocationUpdates(
@@ -53,7 +59,7 @@ class NavService : Service() {
             )
             scope.launch {
                 NavSession.state.map { s -> s?.let { text(it) } }.distinctUntilChanged().collect { t ->
-                    if (t == null) stopSelf() else getSystemService(NotificationManager::class.java).notify(1, note(t))
+                    if (t == null) finish() else getSystemService(NotificationManager::class.java).notify(1, note(t))
                 }
             }
         }

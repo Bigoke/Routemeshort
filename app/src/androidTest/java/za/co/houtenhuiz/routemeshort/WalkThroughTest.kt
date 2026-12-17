@@ -100,7 +100,7 @@ class WalkThroughTest {
         rule.runOnUiThread { vm.open(Screen.About) }; shot("about")
         rule.runOnUiThread { vm.back(); vm.tab(Screen.NearbyView(za.co.houtenhuiz.routemeshort.data.Kind.FUEL)) }
         until(90_000) { seen("km") || seen("Nothing found") || seen("Couldn't reach") }; shot("nearby", 6000)
-        rule.onNodeWithText("Sleep").performClick(); until(90_000) { seen("otel") || seen("Couldn't reach") }; shot("sleep", 5000)
+        rule.onNodeWithText("Sleep").performClick(); until(90_000) { seen("otel") || seen("ouse") || seen("Couldn't reach") }; shot("sleep", 5000); rule.runOnUiThread { }
         rule.runOnUiThread { vm.tab(Screen.Home) }; shot("home-route", 4000)
         println("WEATHER ${vm.local?.hour} ${vm.town}")
         rule.runOnUiThread { vm.back(); vm.store.editSettings { it.copy(theme = ThemeMode.DARK) }; vm.open(Screen.TripView(id)) }; shot("dark", 9000)
