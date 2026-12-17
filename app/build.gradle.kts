@@ -86,7 +86,7 @@ dependencies {
 
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
+    implementation("org.maplibre.gl:android-sdk:13.8.0")
     implementation("sh.calvin.reorderable:reorderable:2.4.0")
 
     testImplementation("junit:junit:4.13.2")

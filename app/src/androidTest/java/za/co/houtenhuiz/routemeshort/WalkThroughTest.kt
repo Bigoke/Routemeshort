@@ -93,8 +93,8 @@ class WalkThroughTest {
         rule.runOnUiThread { while (vm.stack.size > 1) vm.back(); vm.open(Screen.SettingsView) }
         shot("settings", 2000)
         rule.runOnUiThread { vm.back(); vm.open(Screen.About) }; shot("about")
-        rule.runOnUiThread { vm.back(); vm.store.editSettings { it.copy(theme = ThemeMode.DARK) }; vm.open(Screen.TripView(id)) }; shot("dark", 6000)
-        rule.runOnUiThread { vm.back(); vm.open(Screen.Pin(id, null, Purpose.STOP, home)) }; shot("pin", 5000)
+        rule.runOnUiThread { vm.back(); vm.store.editSettings { it.copy(theme = ThemeMode.DARK) }; vm.open(Screen.TripView(id)) }; shot("dark", 9000)
+        rule.runOnUiThread { vm.back(); vm.open(Screen.Pin(id, null, Purpose.STOP, home)) }; shot("pin", 9000)
         rule.runOnUiThread { vm.back(); vm.open(Screen.TripView(id)) }
 
         // Drive the first leg
@@ -114,7 +114,7 @@ class WalkThroughTest {
             if (st.arrived) break
             assertFalse("off route", st.progress!!.offRoute)
             if (st.progress.toTurn in 30.0..400.0 && shown.add(st.progress.turn)) shot("nav-" + st.progress.turn.name.lowercase(), 200)
-            if (shown.size == 2 && n < 100) { n += 100; rule.onNodeWithContentDescription(st.progress.turn.name.lowercase().replace('_', ' '), substring = true).performClick(); shot("nav-panel", 3500); rule.onNodeWithText("Back to the arrow").performClick() }
+            if (shown.size == 2 && n < 100) { n += 100; rule.onNodeWithContentDescription(st.progress.turn.name.lowercase().replace('_', ' '), substring = true).performClick(); shot("nav-panel", 7000); rule.onNodeWithText("Back to the arrow").performClick() }
         }
         until { NavSession.state.value?.arrived == true }
         shot("arrived")
