@@ -31,7 +31,7 @@ class WalkThroughTest {
     private var n = 0
 
     private fun sh(cmd: String): String = ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(cmd)).use { it.readBytes().decodeToString() }
-    private fun shot(name: String, wait: Long = 1200) { rule.waitForIdle(); Thread.sleep(wait); rule.waitForIdle(); sh("screencap -p /data/local/tmp/shots/%02d-$name.png".format(++n)) }
+    private fun shot(name: String, wait: Long = 1200) { val end = System.currentTimeMillis() + wait; while (System.currentTimeMillis() < end) { rule.mainClock.advanceTimeBy(200); rule.waitForIdle(); Thread.sleep(200) }; Thread.sleep(700); sh("screencap -p /data/local/tmp/shots/%02d-$name.png".format(++n)) }
     private fun until(ms: Long = 40_000, f: () -> Boolean) = rule.waitUntil(ms) { f() }
     private fun seen(t: String) = rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
 
