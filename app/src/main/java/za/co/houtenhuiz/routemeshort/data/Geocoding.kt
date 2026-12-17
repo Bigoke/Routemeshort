@@ -100,6 +100,7 @@ class Geocoding(private val context: Context, private val store: Store) {
     }
 
     companion object {
+        private val ward = Regex("""\bWard \d+""")
         private val SOUTH = setOf("ZA", "LS", "SZ")
 
         fun parse(json: String, house: String?, south: Boolean): List<Hit> {
@@ -108,7 +109,8 @@ class Geocoding(private val context: Context, private val store: Store) {
                 val o = f.getJSONObject(i); val p = o.getJSONObject("properties")
                 val c = o.getJSONObject("geometry").getJSONArray("coordinates")
                 if (south && p.optString("countrycode").let { it.isNotEmpty() && it !in SOUTH }) return@mapNotNull null
-                fun s(k: String) = p.optString(k).takeIf { it.isNotBlank() }
+                // Election wards mean nothing to someone looking for an address
+                fun s(k: String) = p.optString(k).takeIf { it.isNotBlank() && !ward.containsMatchIn(it) }
                 val no = s("housenumber"); val street = s("street")
                 val line = if (street != null) listOfNotNull(no, street).joinToString(" ") else null
                 val name = s("name") ?: line ?: s("district") ?: s("city") ?: return@mapNotNull null

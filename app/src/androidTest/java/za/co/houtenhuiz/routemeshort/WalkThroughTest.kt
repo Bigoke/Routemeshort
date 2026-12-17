@@ -53,8 +53,8 @@ class WalkThroughTest {
         rule.onNodeWithText("Add stops").performClick()
         until { seen("Paste a list") }; shot("add")
         rule.onNodeWithTag("search").performTextInput("Loch Logan")
-        until { seen("Loch Logan Waterfront") }; shot("search")
-        rule.onAllNodesWithText("Loch Logan Waterfront", substring = true)[0].performClick()
+        until { seen("Willows") }; shot("search")
+        rule.onAllNodesWithText("Willows", substring = true)[0].performClick()
         until { seen("1 stop") }; shot("added")
 
         val id = vm.store.trips.value.single().id
