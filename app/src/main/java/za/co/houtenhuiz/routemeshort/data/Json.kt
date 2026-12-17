@@ -27,7 +27,7 @@ object Json {
         put("email", s.email); put("ticks", s.ticks.arr { JSONObject().put("t", it.text).put("d", it.done) })
         put("parcels", s.parcels.arr { JSONObject().put("c", it.code).put("d", it.done) })
         put("proof", JSONArray(s.proof)); putOpt("sign", s.signature); put("signedBy", s.signedBy)
-        s.plan?.let { put("plan", JSONArray().put(it.arrive).put(it.drive).put(it.meters)) }; s.run?.let { put("run", JSONArray().put(it.drive).put(it.moving).put(it.top)) }
+        s.plan?.let { put("plan", JSONArray().put(it.arrive).put(it.drive).put(it.meters)) }; s.run?.let { put("run", JSONArray().put(it.drive).put(it.moving).put(it.top).put(it.over)) }; if (s.load > 0) put("load", s.load)
         s.arrivedPos?.let { put("aLat", it.lat); put("aLng", it.lng) }
     }
 
@@ -44,7 +44,7 @@ object Json {
         email = o.strOr("email"), ticks = o.optJSONArray("ticks")?.map { Tick(it.strOr("t"), it.optBoolean("d")) } ?: emptyList(),
         parcels = o.optJSONArray("parcels")?.map { Parcel(it.strOr("c"), it.optBoolean("d")) } ?: emptyList(),
         proof = strings(o.optJSONArray("proof")), signature = if (o.isNull("sign")) null else o.optString("sign"), signedBy = o.strOr("signedBy"),
-        plan = o.optJSONArray("plan")?.let { Planned(it.getLong(0), it.getDouble(1), it.getDouble(2)) }, run = o.optJSONArray("run")?.let { Run(it.getDouble(0), it.getDouble(1), it.getDouble(2)) },
+        plan = o.optJSONArray("plan")?.let { Planned(it.getLong(0), it.getDouble(1), it.getDouble(2)) }, run = o.optJSONArray("run")?.let { Run(it.getDouble(0), it.getDouble(1), it.getDouble(2), it.optDouble(3, 0.0)) }, load = o.optDouble("load", 0.0),
         arrivedPos = if (o.has("aLat")) LatLng(o.getDouble("aLat"), o.getDouble("aLng")) else null,
     )
 
@@ -85,11 +85,11 @@ object Json {
     )
 
     fun log(e: LogEntry) = JSONObject().put("id", e.id).put("at", e.startedAt).put("to", e.endedAt).put("from", e.from)
-        .put("dest", e.to).put("m", e.meters).put("trip", e.trip).put("walk", e.walking).put("biz", e.business).put("why", e.reason).putOpt("car", e.vehicle).putOpt("who", e.driver)
+        .put("dest", e.to).put("m", e.meters).put("trip", e.trip).put("walk", e.walking).put("biz", e.business).put("why", e.reason).putOpt("car", e.vehicle).putOpt("who", e.driver).put("auto", e.auto)
 
     fun log(o: JSONObject) = LogEntry(
         o.getString("id"), o.getLong("at"), o.getLong("to"), o.strOr("from"), o.strOr("dest"), o.getDouble("m"), o.strOr("trip"), o.optBoolean("walk"),
-        o.optBoolean("biz", true), o.strOr("why"), o.textOrNull("car"), o.textOrNull("who"),
+        o.optBoolean("biz", true), o.strOr("why"), o.textOrNull("car"), o.textOrNull("who"), o.optBoolean("auto"),
     )
 
     fun visit(v: Visit) = JSONObject().put("id", v.id).put("n", v.name).put("lat", v.pos.lat).put("lng", v.pos.lng).put("a", v.arrived).put("l", v.left).put("t", v.trip).put("note", v.note)
@@ -100,7 +100,7 @@ object Json {
         put("voice", s.voice.name); put("vibrate", s.vibrate); put("theme", s.theme.name)
         put("saOnly", s.southAfricaOnly); put("phoneLookup", s.phoneLookup); put("streetNames", s.showStreet)
         put("drivePrompt", s.drivePrompt.name); put("walkPrompt", s.walkPrompt.name); put("lang", s.lang.name); put("weather", s.weather)
-        put("vehicles", s.vehicles.arr { vehicle(it) }); put("drivers", s.drivers.arr { driver(it) }); putOpt("mainVehicle", s.mainVehicle); putOpt("mainDriver", s.mainDriver); putOpt("folder", s.backupFolder); put("backedUp", s.lastBackup)
+        put("vehicles", s.vehicles.arr { vehicle(it) }); put("drivers", s.drivers.arr { driver(it) }); putOpt("mainVehicle", s.mainVehicle); putOpt("mainDriver", s.mainDriver); put("business", business(s.business)); put("tell", s.tell.name); put("limits", s.limits); put("checkFirst", s.checkFirst); put("detect", s.detect); put("reminded", JSONArray(s.reminded.toList())); putOpt("folder", s.backupFolder); put("backedUp", s.lastBackup)
         put("fields", JSONArray(s.fields.map { it.name })); put("customNames", JSONArray(s.customNames))
         s.home?.let { put("home", place(it)) }
     }
@@ -108,12 +108,14 @@ object Json {
     fun vehicle(v: Vehicle) = JSONObject().put("id", v.id).put("name", v.name).put("make", v.make).put("model", v.model).put("year", v.year).put("reg", v.reg).put("vin", v.vin)
         .put("fuel", v.fuel.name).put("litres", v.litres).put("price", v.price).put("owner", v.owner.name).put("value", v.value).putOpt("from", v.usedFrom).putOpt("until", v.usedUntil)
         .put("paysFuel", v.paysFuel).put("paysUpkeep", v.paysUpkeep)
+        .put("maxKg", v.room.kg).put("maxParcels", v.room.parcels).putOpt("disc", v.discUntil).put("serviceKm", v.serviceKm).putOpt("serviceBy", v.serviceBy).put("tyresKm", v.tyresKm)
         .put("odo", JSONObject().also { o -> v.odometer.forEach { (y, x) -> o.put("$y", JSONObject().putOpt("o", x.open).putOpt("c", x.close)) } })
 
     fun vehicle(o: JSONObject) = Vehicle(
         o.getString("id"), o.strOr("name"), o.strOr("make"), o.strOr("model"), o.strOr("year"), o.strOr("reg"), o.strOr("vin"), o.enum("fuel", Fuel.PETROL),
         o.optDouble("litres", 0.0), o.optDouble("price", 0.0), o.enum("owner", Owner.OWNED), o.optDouble("value", 0.0), o.longOrNull("from"), o.longOrNull("until"),
         o.optBoolean("paysFuel", true), o.optBoolean("paysUpkeep", true), readings(o),
+        Room(o.optDouble("maxKg", 0.0), o.optInt("maxParcels")), o.longOrNull("disc"), o.optDouble("serviceKm", 0.0), o.longOrNull("serviceBy"), o.optDouble("tyresKm", 0.0),
     )
 
     private fun readings(o: JSONObject) = o.optJSONObject("odo")?.let { x -> x.keys().asSequence().associate { y -> y.toInt() to x.getJSONObject(y).let { v -> Odometer(if (v.has("o")) v.getDouble("o") else null, if (v.has("c")) v.getDouble("c") else null) } } } ?: emptyMap()
@@ -126,6 +128,21 @@ object Json {
 
     fun driver(d: Driver) = JSONObject().put("id", d.id).put("name", d.name).put("staff", d.staff).put("phone", d.phone).put("licence", d.licence).putOpt("until", d.licenceUntil).put("tax", d.taxRef)
     fun driver(o: JSONObject) = Driver(o.getString("id"), o.strOr("name"), o.strOr("staff"), o.strOr("phone"), o.strOr("licence"), o.longOrNull("until"), o.strOr("tax"))
+
+    fun expense(e: Expense) = JSONObject().put("id", e.id).putOpt("car", e.vehicle).put("date", e.date).put("kind", e.kind.name).put("amount", e.amount).put("litres", e.litres).put("odo", e.odometer).put("full", e.full).put("supplier", e.supplier).put("note", e.note).putOpt("photo", e.photo)
+    fun expense(o: JSONObject) = Expense(o.getString("id"), o.textOrNull("car"), o.getLong("date"), o.enum("kind", Spend.OTHER), o.optDouble("amount", 0.0), o.optDouble("litres", 0.0), o.optDouble("odo", 0.0), o.optBoolean("full", true), o.strOr("supplier"), o.strOr("note"), o.textOrNull("photo"))
+
+    fun check(c: Check) = JSONObject().put("id", c.id).put("car", c.vehicle).putOpt("who", c.driver).put("at", c.at).put("odo", c.odometer).put("fuel", c.fuel).putOpt("sign", c.signature).put("done", c.done)
+        .put("items", c.items.arr { JSONObject().put("n", it.name).putOpt("ok", it.ok).put("note", it.note).put("photos", JSONArray(it.photos)).put("fixed", it.fixed) })
+    fun check(o: JSONObject) = Check(o.getString("id"), o.strOr("car"), o.textOrNull("who"), o.getLong("at"), o.optDouble("odo", 0.0), o.optInt("fuel", -1),
+        o.getJSONArray("items").map { CheckItem(it.strOr("n"), if (it.has("ok")) it.getBoolean("ok") else null, it.strOr("note"), strings(it.optJSONArray("photos")), it.optBoolean("fixed")) }, o.textOrNull("sign"), o.optBoolean("done"))
+
+    fun invoice(i: Invoice) = JSONObject().put("id", i.id).put("no", i.number).put("date", i.date).put("due", i.due).put("client", i.client).put("address", i.address).put("vatNo", i.vatNo).put("email", i.email).put("vat", i.vat).put("note", i.note).put("paid", i.paid)
+        .put("lines", i.lines.arr { JSONObject().put("t", it.text).put("q", it.qty).put("u", it.unit).put("p", it.price) })
+    fun invoice(o: JSONObject) = Invoice(o.getString("id"), o.getInt("no"), o.getLong("date"), o.getLong("due"), o.strOr("client"), o.strOr("address"), o.strOr("vatNo"), o.strOr("email"), o.getJSONArray("lines").map { InvoiceLine(it.strOr("t"), it.optDouble("q", 0.0), it.strOr("u"), it.optDouble("p", 0.0)) }, o.optBoolean("vat"), o.strOr("note"), o.optBoolean("paid"))
+
+    fun business(b: Business) = JSONObject().put("name", b.name).put("address", b.address).put("vatNo", b.vatNo).put("phone", b.phone).put("email", b.email).put("bank", b.bank).put("km", b.perKm).put("hour", b.perHour).put("call", b.callOut).put("days", b.termDays).put("next", b.next)
+    fun business(o: JSONObject) = Business(o.strOr("name"), o.strOr("address"), o.strOr("vatNo"), o.strOr("phone"), o.strOr("email"), o.strOr("bank"), o.optDouble("km", 0.0), o.optDouble("hour", 0.0), o.optDouble("call", 0.0), o.optInt("days", 30), o.optInt("next", 1))
 
     private fun strings(a: JSONArray?) = a?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
 
@@ -145,6 +162,7 @@ object Json {
             drivePrompt = o.enum("drivePrompt", old(o)), walkPrompt = o.enum("walkPrompt", old(o)), lang = o.enum("lang", d.lang), weather = o.optBoolean("weather", true),
             vehicles = o.optJSONArray("vehicles")?.map { vehicle(it) } ?: oldVehicle(o), drivers = o.optJSONArray("drivers")?.map { driver(it) } ?: emptyList(),
             mainVehicle = o.textOrNull("mainVehicle"), mainDriver = o.textOrNull("mainDriver"),
+            business = o.optJSONObject("business")?.let { business(it) } ?: Business(), tell = o.enum("tell", d.tell), limits = o.optBoolean("limits", true), checkFirst = o.optBoolean("checkFirst"), detect = o.optBoolean("detect"), reminded = strings(o.optJSONArray("reminded")).toSet(),
             backupFolder = if (o.isNull("folder")) null else o.optString("folder"), lastBackup = o.optLong("backedUp"),
             fields = strings(o.optJSONArray("fields")).mapNotNull { n -> Field.entries.firstOrNull { it.name == n } }.toSet(),
             customNames = strings(o.optJSONArray("customNames")), home = o.optJSONObject("home")?.let { place(it) },

@@ -178,3 +178,27 @@ class Routing(private val settings: () -> Settings) {
         return null
     }
 }
+
+/** Speed limits from the map, where somebody has recorded them. Uses the public Valhalla server of FOSSGIS. */
+object SpeedLimits {
+    private val pace = Pace(1100)
+
+    suspend fun of(leg: RouteLeg): List<Limit> {
+        val edges = ArrayList<Pair<Double, Int?>>()
+        for (part in parts(leg.points)) { pace.await(); edges += parse(Http.post("https://valhalla1.openstreetmap.de/trace_attributes", body(part))) }
+        return Limits.along(edges, leg.points.zipWithNext { a, b -> Geo.distance(a, b) }.sum())
+    }
+
+    /** The server takes at most 200 km in one go. */
+    private fun parts(p: List<LatLng>): List<List<LatLng>> {
+        val out = ArrayList<List<LatLng>>(); var from = 0; var m = 0.0
+        for (i in 1 until p.size) { m += Geo.distance(p[i - 1], p[i]); if (m > 120_000 || i == p.size - 1) { out += p.subList(from, i + 1); from = i; m = 0.0 } }
+        return out
+    }
+
+    private fun body(p: List<LatLng>) = JSONObject().put("costing", "auto").put("shape_match", "map_snap")
+        .put("shape", JSONArray().also { a -> p.forEach { a.put(JSONObject().put("lat", it.lat).put("lon", it.lng)) } })
+        .put("filters", JSONObject().put("action", "include").put("attributes", JSONArray(listOf("edge.length", "edge.speed_limit")))).toString()
+
+    fun parse(json: String): List<Pair<Double, Int?>> = JSONObject(json).getJSONArray("edges").let { e -> (0 until e.length()).map { i -> e.getJSONObject(i).let { x -> x.optDouble("length", 0.0) * 1000 to x.optInt("speed_limit", 0).takeIf { v -> v > 0 } } } }
+}

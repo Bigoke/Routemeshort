@@ -41,6 +41,14 @@ sealed interface Screen {
     data object Drivers : Screen
     data class VehicleView(val id: String) : Screen
     data class DriverView(val id: String) : Screen
+    data object Slips : Screen
+    data class SlipView(val id: String) : Screen
+    data object Month : Screen
+    data object Invoices : Screen
+    data class InvoiceView(val id: String) : Screen
+    data object BusinessView : Screen
+    data class Checks(val vehicle: String) : Screen
+    data class CheckView(val id: String) : Screen
     data class ReportView(val tripId: String, val day: Long) : Screen
 }
 
@@ -58,6 +66,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Lang.use(store.settings.value.lang)
         Repeats.due(store.trips.value, LocalDate.now()).forEach { store.putTrip(it) }
         DailyWork.plan(app)
+        za.co.houtenhuiz.routemeshort.sys.Detect.sync(app)
         // Catches up when the phone was off or asleep at backup time
         if (store.settings.value.backupFolder != null && System.currentTimeMillis() - store.settings.value.lastBackup > 24 * 3600_000L) viewModelScope.launch(Dispatchers.IO) { Backup.run(app) }
     }
@@ -66,12 +75,74 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = stack.removeAt(stack.size - 1)
         // A route nobody added anything to isn't worth keeping
         if (s is Screen.TripView && store.trip(s.id)?.stops?.isEmpty() == true) store.removeTrip(s.id)
+        // Nothing was filled in, so there is nothing to keep
+        if (s is Screen.SlipView) store.slips.all.value.firstOrNull { it.id == s.id && it.amount == 0.0 && it.photo == null && it.litres == 0.0 }?.let { store.slips.remove(it.id) }
+        if (s is Screen.InvoiceView) store.invoices.all.value.firstOrNull { it.id == s.id && it.client.isBlank() && it.lines.isEmpty() }?.let { store.invoices.remove(it.id) }
+        if (s is Screen.CheckView) store.checks.all.value.firstOrNull { c -> c.id == s.id && !c.done && c.items.all { it.ok == null } }?.let { store.checks.remove(it.id) }
         if (s is Screen.VehicleView && store.settings.value.vehicles.any { it.id == s.id && it.blank }) store.editSettings { x -> x.copy(vehicles = x.vehicles.filter { it.id != s.id }) }
         if (s is Screen.DriverView && store.settings.value.drivers.any { it.id == s.id && it.name.isBlank() }) store.editSettings { x -> x.copy(drivers = x.drivers.filter { it.id != s.id }) }
     }
 
     fun addVehicle() { val v = Vehicle(); store.editSettings { it.copy(vehicles = it.vehicles + v) }; open(Screen.VehicleView(v.id)) }
     fun addDriver() { val d = Driver(); store.editSettings { it.copy(drivers = it.drivers + d) }; open(Screen.DriverView(d.id)) }
+
+    // ---- slips, invoices and checks
+
+    fun newSlip(e: Expense) { store.slips.put(e); open(Screen.SlipView(e.id)) }
+    fun newCheck(car: String, driver: String? = store.settings.value.me?.id) { val c = Check(vehicle = car, driver = driver, at = System.currentTimeMillis()); store.checks.put(c); open(Screen.CheckView(c.id)) }
+    fun checkedToday(car: String) = store.checks.all.value.any { it.vehicle == car && it.done && za.co.houtenhuiz.routemeshort.ui.dayOf(it.at) == LocalDate.now().toEpochDay() }
+
+    fun nextInvoice() = (store.invoices.all.value.maxOfOrNull { it.number } ?: 0) + 1
+    /** A new invoice; with a visit, the kilometres and time are filled in from what was driven. */
+    fun newInvoice(l: ReportLeg? = null, from: String = "", day: Long = LocalDate.now().toEpochDay()) {
+        val b = store.settings.value.business; val today = LocalDate.now().toEpochDay(); val on = za.co.houtenhuiz.routemeshort.ui.date(day)
+        val lines = if (l == null) emptyList() else listOfNotNull(
+            InvoiceLine(tr("Call-out fee, {0}", on), 1.0, "", b.callOut).takeIf { b.callOut > 0 },
+            l.meters?.let { InvoiceLine(tr("Travel from {0}, {1}", from, on), Math.round(it / 100) / 10.0, "km", b.perKm) },
+            l.visit?.let { InvoiceLine(tr("Time on site, {0}", on), Math.round(it / 900) / 4.0, "h", b.perHour) }?.takeIf { it.qty > 0 && b.perHour > 0 },
+        )
+        val i = Invoice(number = maxOf(b.next, nextInvoice()), date = today, due = today + b.termDays, client = l?.stop?.name.orEmpty(), address = l?.stop?.address.orEmpty(), email = l?.stop?.email.orEmpty(), lines = lines, vat = b.vatNo.isNotBlank())
+        store.invoices.put(i); open(Screen.InvoiceView(i.id))
+    }
+
+    fun month(m: java.time.YearMonth): Pair<List<Pair<String, MonthRow>>, List<Pair<String, MonthRow>>> {
+        val s = store.settings.value; val first = s.vehicles.firstOrNull()?.id
+        fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val moves = store.log.value.filter { !it.walking }.map { Moved(s.carOf(it), it.driver, it.startedAt, it.endedAt, it.meters, it.business) }
+        val slips = store.slips.all.value.map { it.copy(vehicle = it.vehicle ?: first) }
+        val reports = store.trips.value.filter { it.mode == TravelMode.DRIVE }.flatMap { t -> t.startedAt.keys.map { d -> Triple(t.vehicle ?: first, t.driver, Reports.build(t, d, NavSession.dayStart(d))) } }
+        fun rows(people: Boolean) = Monthly.build(m, people, moves, slips, reports, ::day).map { r -> (if (people) s.drivers.firstOrNull { it.id == r.id }?.name else s.vehicles.firstOrNull { it.id == r.id }?.title).orEmpty().ifBlank { tr(if (people) "No driver" else "No vehicle") } to r }
+        return rows(false) to rows(true)
+    }
+
+    /** One list of stops, divided over several vehicles; each part is then planned like any other route. */
+    fun split(id: String, day: Long, cars: List<Vehicle>) {
+        work?.cancel(); refresh?.cancel()
+        work = viewModelScope.launch {
+            busy = 0f; busyText = "Dividing the stops"
+            try {
+                val t = store.trip(id) ?: return@launch; val open = t.stopsOn(day).filter { !it.closed && it.arrivedAt == null }
+                val from = t.start?.pos ?: Locator.now(getApplication()) ?: here
+                if (from == null) { message = "Choose a start point, or allow location so the app can use where you are."; busy = null; return@launch }
+                val end = t.endPos(); val walking = t.mode == TravelMode.WALK
+                val table = withContext(Dispatchers.IO) { routing.table(listOf(from) + open.map { it.pos } + listOfNotNull(end), walking) { p -> viewModelScope.launch { if (busy != null) busy = p * 0.5f } } }
+                val parts = withContext(Dispatchers.Default) {
+                    val plan = DayPlanner.plan(open.map { it.copy(lock = Lock.NONE, optional = false) }, table.seconds, end != null, t.departMin * 60.0, null, traffic(t, day), 2000L)
+                    val at = open.withIndex().associate { (i, s) -> s.id to i + 1 }
+                    Splitter.split(plan.order.map { at.getValue(it.id) }, table.seconds, if (end != null) open.size + 1 else null, { open[it - 1].visitMin * 60.0 }, { open[it - 1].load }, { open[it - 1].parcels.size }, cars.map { it.room })
+                }
+                if (parts == null) { message = "These stops don't fit in the vehicles you chose. Add a vehicle, or check the weights and load limits."; busy = null; return@launch }
+                val made = parts.zip(cars).filter { it.first.isNotEmpty() }.map { (p, v) ->
+                    val stops = p.map { k -> open[k - 1].let { s -> s.fresh().copy(date = null, lock = Lock.NONE, parcels = s.parcels) } }
+                    t.copy(id = newId(), name = t.name + ", " + v.title, date = day, stops = stops, legs = emptyMap(), optimised = emptySet(), startedAt = emptyMap(), ends = emptyMap(), repeat = null, series = null, vehicle = v.id, driver = null).also { store.putTrip(it) }
+                }
+                tab(Screen.Home)
+                made.forEach { plan(it.id, day) }
+                message = made.joinToString(" ") { m -> val x = store.trip(m.id)!!; tr("{0}: {1}, done at {2}.", x.name.removePrefix(t.name + ", "), stops(x.stops.size), Fmt.clock(timeline(x, day).finish)) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { android.util.Log.e("Plan", "split", e); message = "Couldn't split this route. Try again." }
+            busy = null
+        }
+    }
 
     /** After the last stop: straight to the report of the day. */
     fun showReport(tripId: String, day: Long) { tab(Screen.Home); open(Screen.TripView(tripId)); open(Screen.ReportView(tripId, day)) }

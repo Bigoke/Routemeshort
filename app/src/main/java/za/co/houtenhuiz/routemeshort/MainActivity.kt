@@ -30,6 +30,8 @@ class MainActivity : ComponentActivity() {
             if (Locator.allowed(this) && NavSession.state.value == null) NavSession.start(this, trip, day)
             return
         }
+        if (i?.action == za.co.houtenhuiz.routemeshort.sys.Notes.LOG) { vm.tab(Screen.LogView); return }
+        if (i?.action == za.co.houtenhuiz.routemeshort.sys.Notes.CARE) { vm.tab(Screen.Home); return }
         val text = when (i?.action) {
             Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)
             Intent.ACTION_VIEW -> i.dataString

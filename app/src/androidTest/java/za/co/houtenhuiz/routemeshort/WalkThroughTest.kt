@@ -75,9 +75,10 @@ class WalkThroughTest {
             val s = vm.store.trip(id)!!.stops.first { it.name == "Preller Square" }
             vm.saveStop(id, s.copy(from = 540, to = 600, contact = "Reception", phone = "051 000 0000", email = "reception@example.com", ticks = listOf(Tick("Collect signed form"), Tick("Read the meter")), parcels = listOf(Parcel("6001234567890"), Parcel("6009876543210")), note = "Use the back gate", remind = true, custom = listOf(CustomField("Order number", "1042"))))
             vm.store.editSettings { it.copy(
-                vehicles = listOf(Vehicle("car", make = "Chevrolet", model = "Trailblazer", year = "2017", reg = "ABC 123 FS", fuel = Fuel.DIESEL, litres = 8.5, price = 23.4, value = 420000.0, odometer = mapOf(2027 to Odometer(120000.0, 121000.0))), Vehicle("van", name = "Delivery bakkie", make = "Isuzu", model = "D-Max", reg = "XYZ 456 FS")),
+                vehicles = listOf(Vehicle("car", make = "Chevrolet", model = "Trailblazer", year = "2017", reg = "ABC 123 FS", fuel = Fuel.DIESEL, litres = 8.5, price = 23.4, value = 420000.0, odometer = mapOf(2027 to Odometer(120000.0, 121000.0)), room = Room(500.0, 40), discUntil = LocalDate.now().toEpochDay() + 20, serviceKm = 120900.0), Vehicle("van", name = "Delivery bakkie", make = "Isuzu", model = "D-Max", reg = "XYZ 456 FS", room = Room(900.0))),
                 drivers = listOf(Driver("anna", "Anna Botha", "E12", "082 000 0000"), Driver("piet", "Piet Nel"))) }
             vm.store.addVisit(Visit(name = "Preller Square", pos = LatLng(-29.1391, 26.1930), arrived = 1764500000000, left = 1764501300000, trip = "Old")); vm.store.addVisit(Visit(name = "Preller Square", pos = LatLng(-29.1391, 26.1930), arrived = 1765500000000, left = 1765501200000, trip = "Old"))
+            vm.store.trip(id)!!.stops.filter { it.name != "Preller Square" }.forEach { x -> vm.saveStop(id, x.copy(load = 120.0, phone = if (x.name == "Universitas Hospital") "082 555 1234" else "", contact = if (x.name == "Universitas Hospital") "Thabo M" else "")) }
             vm.back()
         }
         until { seen("Optimise") }; shot("unplanned", 5000)
@@ -125,6 +126,7 @@ class WalkThroughTest {
             val st = NavSession.state.value ?: break
             if (st.progress?.road?.isNotBlank() == true && shown.size == 1 && st.progress.toTurn > 60 && st.progress.street.isNotBlank() && n < 60) { n += 40; shot("nav-street", 300) }
             if (st.arrived) break
+            if (st.limit != null && n < 200) { n += 200; println("LIMIT ${st.limit} at ${st.progress?.remaining}"); shot("nav-limit", 200) }
             assertFalse("off route", st.progress!!.offRoute)
             if (st.progress.toTurn in 30.0..400.0 && shown.add(st.progress.turn)) shot("nav-" + st.progress.turn.name.lowercase(), 200)
             if (shown.size == 2 && n < 100) { n += 100; rule.onNodeWithContentDescription(st.progress.turn.name.lowercase().replace('_', ' '), substring = true).performClick(); shot("nav-panel", 7000); rule.onNodeWithText("Back to the arrow").performClick() }
@@ -139,7 +141,9 @@ class WalkThroughTest {
         rule.runOnUiThread { val sid = NavSession.state.value!!.stopId; vm.editStop(id, sid) { it.copy(ticks = listOf(Tick("Collect signed form", true), Tick("Read the meter"))).scanned("6001234567890", true).first } }
         shot("arrived-signed")
         val pr = Share.buildProof(ins.targetContext, vm.store, vm.store.trip(id)!!, vm.store.trip(id)!!.stops[0]); toShell(pr.readBytes(), "proof.pdf")
+        println("LIMIT sign ${NavSession.state.value?.limit}")
         rule.onNodeWithText("Done, next stop").performClick()
+        until { at(path.last(), 0f); Thread.sleep(700); seen("Send by WhatsApp") }; shot("tell-next"); rule.onNodeWithText("Just drive").performClick()
         until { NavSession.state.value?.number == 2 && NavSession.state.value?.progress != null }
         shot("next")
         sh("settings put system accelerometer_rotation 0"); sh("settings put system user_rotation 1"); shot("landscape", 2500); sh("settings put system user_rotation 0"); Thread.sleep(1500)
@@ -187,12 +191,45 @@ class WalkThroughTest {
         rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("log"); rule.onNodeWithText("Estimate from the SARS table").performClick(); shot("claim"); rule.onNodeWithText("Got it").performClick()
         val set = vm.store.settings.value; val dr = List(3) { Drive(LocalDate.now(), "Office", "Free State Stadium", 2.7, true, "Thursday clients", "Anna Botha") }
         toShell(Share.buildLogbook(ins.targetContext, 2027, dr, set.vehicles[0], set.drivers[0], CostScale.claim(2027, set.vehicles[0], 8.1, 1000.0, LocalDate.now())).readBytes(), "logbook.pdf")
+        // Slips: draw one, read it, and look at the costs
+        val bmp = android.graphics.Bitmap.createBitmap(900, 1100, android.graphics.Bitmap.Config.ARGB_8888); val cv = android.graphics.Canvas(bmp); cv.drawColor(android.graphics.Color.WHITE)
+        val ink = android.graphics.Paint(1).apply { textSize = 44f; typeface = android.graphics.Typeface.MONOSPACE }
+        listOf("ENGEN NELSON MANDELA", "BLOEMFONTEIN", "Date 15/12/2026 14:32", "Diesel 50ppm", "Litres        45.32", "Price         23.40", "TOTAL     R 1060.49", "Odo 120450").forEachIndexed { i, t -> cv.drawText(t, 60f, 120f + i * 90, ink) }
+        val file = java.io.File(vm.store.photos, "slip.jpg"); file.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+        val read = kotlinx.coroutines.runBlocking { za.co.houtenhuiz.routemeshort.data.SlipScan.read(ins.targetContext, file) }; println("SLIP $read")
+        val on = LocalDate.now().toEpochDay()
+        rule.runOnUiThread {
+            vm.store.slips.put(Expense("f1", "car", on - 9, Spend.FUEL, 1404.0, 60.0, 120000.0, true, "Shell Brandwag")); vm.store.slips.put(Expense("f3", "car", on - 1, Spend.REPAIR, 1850.0, supplier = "Bloem Auto Service"))
+            vm.newSlip(Expense("f2", "car", on - 2, Spend.FUEL, read?.amount ?: 1060.49, read?.litres ?: 45.32, read?.odometer ?: 120450.0, true, read?.supplier ?: "Engen Nelson Mandela", photo = "slip.jpg"))
+        }; shot("slip", 2000)
+        rule.runOnUiThread { vm.back(); vm.open(Screen.Slips) }; until { seen("Measured use") }; shot("slips")
+        rule.runOnUiThread { vm.back(); vm.open(Screen.Month) }; shot("month"); rule.runOnUiThread { vm.back() }
+        val (mc, mp) = vm.month(java.time.YearMonth.now()); println("MONTH $mc $mp"); toShell(Share.buildMonth(ins.targetContext, "December 2026", mc, mp).readBytes(), "month.pdf")
+        // An invoice from the visit that was driven
+        rule.runOnUiThread { vm.open(Screen.BusinessView) }; shot("business")
+        rule.runOnUiThread { vm.back(); vm.store.editSettings { it.copy(business = Business("Test Services", "1 Example Street\nBloemfontein, 9301", "4000000000", "051 000 0000", "me@example.com", "Example Bank\nAccount name: Test Services", 4.95, 650.0, 250.0)) }; vm.newInvoice(rep.legs[1], "Office", on) }; shot("invoice")
+        val inv = vm.store.invoices.all.value.single(); println("INVOICE ${inv.lines} ${inv.net} ${inv.tax} ${inv.total}"); assertTrue(inv.missing(vm.store.settings.value.business).isEmpty()); toShell(Share.buildInvoice(ins.targetContext, inv, vm.store.settings.value.business).readBytes(), "invoice.pdf")
+        rule.runOnUiThread { vm.back(); vm.open(Screen.Invoices) }; shot("invoices")
+        // A vehicle check with one problem
+        rule.runOnUiThread { vm.back(); vm.open(Screen.Checks("car")); vm.newCheck("car") }; shot("check"); rule.onNodeWithText("Everything is in order").performClick(); rule.onAllNodesWithText("Problem")[3].performScrollTo().performClick(); until { seen("What is wrong?") }; rule.onNodeWithText("What is wrong?").performTextInput("Pedal feels soft"); shot("check-problem"); sh("input keyevent 4")
+        rule.onNodeWithText("Finish the check").performClick(); until { seen("Still to fix") }; shot("checks"); assertTrue(vm.checkedToday("car"))
+        val ck = vm.store.checks.all.value.single(); toShell(Share.buildCheck(ins.targetContext, vm.store, ck.copy(items = ck.items.map { if (it.ok == false) it.copy(photos = listOf("slip.jpg")) else it }), vm.store.settings.value.vehicles[0], vm.store.settings.value.drivers[0]).readBytes(), "check.pdf")
+        // Two vehicles for one list
+        rule.runOnUiThread { vm.copyTrip(done, "Saturday round", on + 1, done.stops.map { it.id }.toSet(), "car", "anna") }; val many = vm.store.trips.value.last(); until { seen("Too much for") }; shot("overload", 3000)
+        rule.onNodeWithContentDescription("More").performClick(); rule.onNodeWithText("Split between vehicles").performClick(); until { seen("Make 2 routes") }; shot("split"); rule.onNodeWithText("Make 2 routes").performClick()
+        until(120_000) { vm.busy == null && vm.message != null }; println("SPLIT ${vm.message}"); shot("split-done", 2500); val parts = vm.store.trips.value.filter { it.name.startsWith("Saturday round, ") }
+        assertEquals(2, parts.size); assertEquals(7, parts.sumOf { it.stops.size }); assertTrue(parts.all { it.optimised.isNotEmpty() }); rule.runOnUiThread { vm.message = null; (parts + many).forEach { vm.store.removeTrip(it.id) } }
+        // A drive the phone noticed by itself
+        val sense = TripSense(1765000000000); for (i in 0..60) sense.add(LatLng(home.lat + i * .0006, home.lng), 8.0, 1765000000000 + i * 6000L)
+        val auto = kotlinx.coroutines.runBlocking { za.co.houtenhuiz.routemeshort.sys.DetectService.keep(ins.targetContext, sense) }; println("NOTICED $auto"); assertNotNull(auto); shot("home-notices"); rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("log-noticed")
+        println("DUE ${vm.store.due()}"); za.co.houtenhuiz.routemeshort.sys.Notes.remind(ins.targetContext, vm.store); assertEquals(vm.store.due().size, vm.store.settings.value.reminded.size)
+        rule.runOnUiThread { vm.open(Screen.VehicleView("car")) }; rule.onNodeWithText("What it can carry").performScrollTo(); shot("care")
         // Afrikaans, and a list of anything that was not translated
         rule.runOnUiThread { vm.store.editSettings { it.copy(lang = za.co.houtenhuiz.routemeshort.data.AppLang.AFRIKAANS, theme = ThemeMode.LIGHT) }; vm.tab(Screen.Home) }; shot("af-home", 3000)
         rule.runOnUiThread { vm.open(Screen.TripView(id)) }; shot("af-route", 7000)
         rule.runOnUiThread { vm.open(Screen.StopView(id, vm.store.trip(id)!!.stops.first { it.name == "Preller Square" }.id)) }; shot("af-stop")
         rule.runOnUiThread { vm.tab(Screen.SettingsView) }; shot("af-settings")
-        rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("af-log"); rule.runOnUiThread { vm.open(Screen.ReportView(id, trip.date)) }; shot("af-report"); rule.runOnUiThread { vm.back(); vm.open(Screen.VehicleView("car")) }; shot("af-vehicle"); rule.runOnUiThread { vm.back() }; rule.runOnUiThread { vm.open(Screen.Add(id, Purpose.STOP)) }; shot("af-add")
+        rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("af-log"); rule.runOnUiThread { vm.open(Screen.ReportView(id, trip.date)) }; shot("af-report"); rule.runOnUiThread { vm.back(); vm.open(Screen.VehicleView("car")) }; shot("af-vehicle"); rule.runOnUiThread { vm.back(); vm.open(Screen.CheckView(ck.id)) }; shot("af-check"); rule.runOnUiThread { vm.back(); vm.open(Screen.InvoiceView(inv.id)) }; shot("af-invoice"); rule.runOnUiThread { vm.back() }; rule.runOnUiThread { vm.open(Screen.Add(id, Purpose.STOP)) }; shot("af-add")
         println("UNTRANSLATED " + za.co.houtenhuiz.routemeshort.ui.Lang.missed.joinToString(" | "))
         rule.runOnUiThread { vm.tab(Screen.Home); rule.activity.onBackPressedDispatcher.onBackPressed() }; shot("af-exit")
         rule.onNodeWithText("Kanselleer").performClick()

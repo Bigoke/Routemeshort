@@ -85,6 +85,14 @@ fun AppRoot(vm: AppViewModel) {
                                 Screen.Drivers -> DriversScreen(vm)
                                 is Screen.VehicleView -> VehicleScreen(vm, s.id)
                                 is Screen.DriverView -> DriverScreen(vm, s.id)
+                                Screen.Slips -> SlipsScreen(vm)
+                                is Screen.SlipView -> SlipScreen(vm, s.id)
+                                Screen.Month -> MonthScreen(vm)
+                                Screen.Invoices -> InvoicesScreen(vm)
+                                is Screen.InvoiceView -> InvoiceScreen(vm, s.id)
+                                Screen.BusinessView -> BusinessScreen(vm)
+                                is Screen.Checks -> ChecksScreen(vm, s.vehicle)
+                                is Screen.CheckView -> CheckScreen(vm, s.id)
                                 is Screen.ReportView -> ReportScreen(vm, s)
                             }
                         }
@@ -126,11 +134,13 @@ private fun shape(vm: AppViewModel, t: Trip): Pair<List<LatLng>, List<LatLng>> {
 @Composable
 private fun Home(vm: AppViewModel) {
     val trips by vm.store.trips.collectAsStateWithLifecycle()
+    val log by vm.store.log.collectAsStateWithLifecycle(); val slips by vm.store.slips.all.collectAsStateWithLifecycle(); val set by vm.store.settings.collectAsStateWithLifecycle()
     val today = LocalDate.now().toEpochDay()
     val (next, past) = trips.partition { it.days().last() >= today }
     val c = MaterialTheme.colorScheme
     val first = next.sortedWith(compareBy({ t -> t.stops.isNotEmpty() && t.stops.all { it.closed } }, { it.date })).firstOrNull()
     var create by remember { mutableStateOf(false) }
+    val due = remember(log, slips, set) { vm.store.due() }
     LaunchedEffect(vm.here) { vm.weatherHere() }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 14.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -149,6 +159,9 @@ private fun Home(vm: AppViewModel) {
                 }
             }
             vm.local?.alarm?.let { a -> item { Notice(Say.ahead(a) + ". " + Say.advice(a.danger), true, Modifier.padding(horizontal = 16.dp), icon(a.danger)) } }
+            items(due.take(3), key = { "due" + it.key }) { d -> Notice(tr(d.kind.label) + ", " + d.who + ": " + Say.due(d), d.urgent, Modifier.padding(horizontal = 16.dp), Icons.Rounded.EventRepeat) { vm.open(if (d.kind == DueKind.LICENCE) Screen.DriverView(d.id) else Screen.VehicleView(d.id)) } }
+            log.count { it.auto }.let { n -> if (n > 0) item { Notice(if (n == 1) "1 drive was noticed. Was it business or private?" else tr("{0} drives were noticed. Were they business or private?", n), false, Modifier.padding(horizontal = 16.dp), Icons.Rounded.DirectionsCar) { vm.tab(Screen.LogView) } } }
+            vm.busy?.let { b -> item { Column(Modifier.padding(24.dp, 6.dp)) { Text(vm.busyText); Spacer(Modifier.height(8.dp)); LinearProgressIndicator({ b }, Modifier.fillMaxWidth()) } } }
             if (first == null) item {
                 Empty("Where do you need to be?", "Add every address in any order. You get the shortest way round and a time for each stop.") { Cta("New route", icon = Icons.Rounded.Add) { create = true } }
             } else item(key = first.id) { Hero(vm, first) }

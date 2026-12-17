@@ -41,6 +41,7 @@ import za.co.houtenhuiz.routemeshort.Screen
 import za.co.houtenhuiz.routemeshort.core.*
 import za.co.houtenhuiz.routemeshort.data.Kind
 import za.co.houtenhuiz.routemeshort.data.Prompt
+import za.co.houtenhuiz.routemeshort.data.Tell
 import za.co.houtenhuiz.routemeshort.data.ThemeMode
 import za.co.houtenhuiz.routemeshort.nav.NavSession
 import za.co.houtenhuiz.routemeshort.nav.NavState
@@ -76,8 +77,9 @@ fun NavScreen(vm: AppViewModel, st: NavState, onLeave: () -> Unit) {
                 if (stop != null) when {
                     st.arrived && st.home -> Back(vm, st, stop)
                     st.arrived -> Arrived(vm, st, stop, onLeave)
+                    st.tell && st.arriveAt != null -> TellNext(vm, st, stop)
                     panel -> Panel(vm, st, stop, { panel = false }, onLeave)
-                    else -> Drive(st, settings.showStreet) { panel = true }
+                    else -> Drive(st, settings.showStreet, if (st.still && st.late != null && settings.tell != Tell.OFF && PlaceParser.whatsappNumber(stop.phone) != null) ({ Share.tell(view.context, stop, st.arriveAt!!, true, settings.tell) }) else null) { panel = true }
                 }
             }
         }
@@ -85,7 +87,7 @@ fun NavScreen(vm: AppViewModel, st: NavState, onLeave: () -> Unit) {
 }
 
 @Composable
-private fun Drive(st: NavState, street: Boolean, onOpen: () -> Unit) {
+private fun Drive(st: NavState, street: Boolean, onLate: (() -> Unit)?, onOpen: () -> Unit) {
     val p = st.progress
     val source = remember { MutableInteractionSource() }
     BoxWithConstraints(
@@ -109,7 +111,9 @@ private fun Drive(st: NavState, street: Boolean, onOpen: () -> Unit) {
         if (street && p != null && p.road.isNotBlank()) Raw(p.road, Modifier.align(Alignment.TopCenter), color = Soft, fontSize = 20.sp, lineHeight = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (wide) Row(Modifier.fillMaxSize().padding(bottom = 36.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) { pic(); Box(Modifier.widthIn(max = half)) { figure() } }
         else Column(Modifier.fillMaxSize().padding(bottom = 60.dp, top = 26.dp), Arrangement.Center, Alignment.CenterHorizontally) { pic(); Spacer(Modifier.height(16.dp)); figure() }
-        Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+        st.limit?.let { SpeedSign(it, st.over, Modifier.align(Alignment.BottomStart)) }
+        Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = if (st.limit != null && !wide) 62.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (onLate != null && st.arriveAt != null) FilledTonalButton(onLate, Modifier.padding(bottom = 8.dp)) { Text("Tell the client") }
             (st.late ?: st.weather)?.let { Raw(it, color = Amber, fontSize = 18.sp, lineHeight = 24.sp, textAlign = TextAlign.Center, maxLines = 2) }
             Raw(st.arriveAt?.let { tr("Arrive {0}", clock(it)) } ?: if (st.home) tr("The way back") else tr("Stop {0} of {1}", st.number, st.count), color = Soft, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 36.sp)
         }
@@ -144,6 +148,28 @@ private fun Panel(vm: AppViewModel, st: NavState, stop: Stop, onClose: () -> Uni
     }
     if (skip) AskDialog(tr("Skip {0}?", stop.name), "You go straight to the next stop. You can put it back later.", "Skip", { skip = false }) { NavSession.skip() }
     if (end) AskDialog("End navigation?", "Your progress is kept, so you can continue later.", "End", { end = false }) { NavSession.stop() }
+}
+
+/** The round sign from the roadside; it fills in red when you are too fast. */
+@Composable
+private fun SpeedSign(kmh: Int, over: Boolean, modifier: Modifier) {
+    val words = tr("The limit is {0}", kmh); val red = Color(0xFFD3202A)
+    Box(modifier.size(58.dp).background(if (over) red else Color.White, androidx.compose.foundation.shape.CircleShape).border(6.dp, if (over) Color.White else red, androidx.compose.foundation.shape.CircleShape).semantics { contentDescription = words }, Alignment.Center) {
+        Raw("$kmh", color = if (over) Color.White else Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = if (kmh > 99) 19.sp else 23.sp)
+    }
+}
+
+/** Shown for a moment after leaving a stop, before driving off. */
+@Composable
+private fun TellNext(vm: AppViewModel, st: NavState, s: Stop) {
+    val context = LocalContext.current; val settings by vm.store.settings.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(22.dp)) {
+        Text("Next stop", color = Soft, fontSize = 19.sp); Raw(s.name, style = MaterialTheme.typography.displaySmall); Raw(tr("Arrive {0}", clock(st.arriveAt!!)), color = Soft, fontSize = 24.sp)
+        Spacer(Modifier.height(26.dp)); Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) { Raw(Share.words(s, st.arriveAt, false), Modifier.padding(18.dp), fontSize = 18.sp, lineHeight = 26.sp) }
+        Spacer(Modifier.weight(1f))
+        Button({ NavSession.told(); Share.tell(context, s, st.arriveAt, false, settings.tell) }, Modifier.fillMaxWidth().height(64.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), colors = ButtonDefaults.buttonColors(Color.White, Color.Black)) { Text(if (settings.tell == Tell.SMS) "Send by SMS" else "Send by WhatsApp", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+        TextButton({ NavSession.told() }, Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)) { Text("Just drive", color = Soft, fontSize = 18.sp) }
+    }
 }
 
 /** At the end point after the last stop: nothing to fill in, only the day to close. */

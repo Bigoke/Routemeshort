@@ -58,7 +58,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
     val days = trip.days()
     var picked by remember { mutableStateOf<Long?>(null) }
     val day = picked?.takeIf { it in days } ?: days.firstOrNull { d -> trip.stopsOn(d).any { !it.closed } } ?: days.first()
-    var setup by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var reset by remember { mutableStateOf(false) }; var rename by remember { mutableStateOf(false) }; var copy by remember { mutableStateOf(false) }
+    var setup by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var reset by remember { mutableStateOf(false) }; var rename by remember { mutableStateOf(false) }; var copy by remember { mutableStateOf(false) }; var split by remember { mutableStateOf(false) }; var check by remember { mutableStateOf(false) }
 
     // Recalculate every half minute while the trip is under way
     var tick by remember { mutableIntStateOf(0) }
@@ -94,11 +94,12 @@ fun TripScreen(vm: AppViewModel, id: String) {
     val permit = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (Locator.allowed(context)) start() else vm.message = "Navigation needs your precise location. Allow it in the phone's app settings."
     }
-    fun go() {
+    fun launch() {
         val want = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 33) want += Manifest.permission.POST_NOTIFICATIONS
         if (want.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) start() else permit.launch(want.toTypedArray())
     }
+    fun go() { val v = settings.car(trip); if (settings.checkFirst && v != null && !vm.checkedToday(v.id)) check = true else launch() }
 
     val sky by produceState<AppViewModel.Sky?>(null, trip.id, day, ready, settings.weather, vm.routeVersion, plan.rows.map { it.stop.id to (it.arrive / 1800).toInt() }) { value = vm.weatherFor(trip, day, plan) }
     var offline by remember { mutableStateOf<Float?>(null) }
@@ -147,6 +148,8 @@ fun TripScreen(vm: AppViewModel, id: String) {
                                 DropdownMenuItem({ Text("Share trip sheet (PDF)") }, { menu = false; Share.pdf(context, trip, day, plan) }, enabled = plan.rows.isNotEmpty())
                                 DropdownMenuItem({ Text("Optimise again") }, { menu = false; vm.optimise(id, day) }, enabled = open.isNotEmpty())
                                 DropdownMenuItem({ Text("Save map for offline use") }, { menu = false; offline = 0f; OfflineMaps.save(context, trip.name, line.ifEmpty { markers.map { it.pos } }, dark, { offline = it }) { ok -> offline = null; vm.message = if (ok) "The map for this route is saved. It works without signal." else "Couldn't save the map. Check your connection and try again." } }, enabled = markers.isNotEmpty() && offline == null)
+                                if (trip.mode == TravelMode.DRIVE) DropdownMenuItem({ Text("Split between vehicles") }, { menu = false; split = true }, enabled = open.size > 1)
+                                settings.car(trip)?.let { v -> DropdownMenuItem({ Text("Vehicle check") }, { menu = false; vm.open(Screen.Checks(v.id)) }) }
                                 DropdownMenuItem({ Text("Copy route") }, { menu = false; copy = true })
                                 if (underway) DropdownMenuItem({ Text("Travel report") }, { menu = false; vm.open(Screen.ReportView(id, day)) })
                                 if (back) DropdownMenuItem({ Text("Navigate to the end point") }, { menu = false; go() })
@@ -173,6 +176,8 @@ fun TripScreen(vm: AppViewModel, id: String) {
             }
         }
     }
+    if (split) SplitSheet(vm, trip, day) { split = false }
+    if (check) settings.car(trip)?.let { v -> AlertDialog({ check = false }, title = { Text("Check the vehicle first?", style = MaterialTheme.typography.titleLarge) }, text = { Raw(tr("{0} has not been checked today.", v.title)) }, confirmButton = { TextButton({ check = false; vm.newCheck(v.id, settings.driver(trip)?.id) }) { Text("Check it now") } }, dismissButton = { TextButton({ check = false; launch() }) { Text("Drive without") } }) }
     if (copy) CopySheet(vm, trip) { copy = false }
     if (setup) SetupSheet(vm, trip) { setup = false }
     if (rename) InputDialog("Rename route", trip.name, "Route name", "Save", { rename = false }) { n -> vm.editTrip(id, false) { it.copy(name = n) } }
@@ -204,6 +209,8 @@ private fun Stops(vm: AppViewModel, trip: Trip, day: Long, plan: DayTimeline, le
     }
     LazyColumn(modifier.fillMaxWidth(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
         if (plan.rows.isNotEmpty() && !ready) item { Notice("The order isn't optimised yet, so these times are rough.", true, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp)) }
+        val set = vm.store.settings.value; val car = set.car(trip); val kg = plan.rows.sumOf { it.stop.load }; val n = plan.rows.sumOf { it.stop.parcels.size }
+        if (car != null && !car.room.fits(kg, n)) item { Notice(tr("Too much for {0}:", car.title) + " " + listOfNotNull(tr("{0} of {1} kg", num(kg), num(car.room.kg)).takeIf { car.room.kg > 0 && kg > car.room.kg }, tr("{0} of {1} parcels", n, car.room.parcels).takeIf { car.room.parcels > 0 && n > car.room.parcels }).joinToString(", ") + ". " + tr("Split the route from the menu, or choose a bigger vehicle."), true, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), Icons.Rounded.Scale) }
         sky?.alarms?.take(3)?.forEach { a -> item(key = "alarm-${a.danger}") { Notice(Say.alarm(a) + " " + Say.advice(a.danger), true, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), icon(a.danger)) } }
         item {
             Row(Modifier.fillMaxWidth().clickable(onClick = onSetup).padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 52.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -277,7 +284,7 @@ private fun StopRow(n: Int, r: Row, sky: Hour?, more: Boolean, onClick: () -> Un
             Raw("${if (r.estimated) "~" else ""}${Fmt.duration(r.driveSec)}\u2002·\u2002${Fmt.km(r.meters)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             Raw(s.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val info = listOfNotNull(tr("{0} visit", Fmt.duration(s.visitMin * 60.0)), window(s.from, s.to), if (r.wait > 60) tr("wait {0}", Fmt.duration(r.wait)) else null, s.contact.ifBlank { null },
-                if (s.parcels.isNotEmpty()) (if (s.parcels.size == 1) tr("1 parcel") else tr("{0} parcels", s.parcels.size)) else null).joinToString("\u2002·\u2002")
+                if (s.parcels.isNotEmpty()) (if (s.parcels.size == 1) tr("1 parcel") else tr("{0} parcels", s.parcels.size)) else null, if (s.load > 0) num(s.load) + " kg" else null).joinToString("\u2002·\u2002")
             Raw(info, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (s.approx && !s.closed) Text("Check this pin", style = MaterialTheme.typography.labelMedium, color = c.tertiary)
             if (late) Raw(tr("{0} late", Fmt.duration(r.late)), style = MaterialTheme.typography.labelMedium, color = c.error)

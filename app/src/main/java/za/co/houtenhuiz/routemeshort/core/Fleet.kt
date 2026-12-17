@@ -27,6 +27,12 @@ data class Vehicle(
     val paysFuel: Boolean = true,
     val paysUpkeep: Boolean = true,
     val odometer: Map<Int, Odometer> = emptyMap(),
+    val room: Room = Room(),
+    val discUntil: Long? = null,
+    /** Next service: at this odometer reading, or on this day, whichever comes first. */
+    val serviceKm: Double = 0.0,
+    val serviceBy: Long? = null,
+    val tyresKm: Double = 0.0,
 ) {
     val full get() = listOf(make, model, year).filter { it.isNotBlank() }.joinToString(" ")
     val title get() = name.ifBlank { listOf(make, model).filter { it.isNotBlank() }.joinToString(" ") }.ifBlank { reg }
@@ -68,13 +74,18 @@ object CostScale {
         else -> null
     }
 
+    /** Days of the tax year the vehicle was used, up to [today]. */
+    fun days(year: Int, v: Vehicle, today: LocalDate): Int {
+        val from = maxOf(Logbook.first(year), v.usedFrom?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.MIN)
+        val to = minOf(Logbook.last(year), today, v.usedUntil?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.MAX)
+        return (ChronoUnit.DAYS.between(from, to) + 1).toInt().coerceIn(0, 365)
+    }
+
     /** What the table gives up to [today]; after the tax year has ended, for the whole year. */
     fun claim(year: Int, v: Vehicle, business: Double, total: Double?, today: LocalDate): Claim? {
         if (missing(year, v, total) != null) return null
         val b = tables.getValue(year).first { v.value <= it.upTo }
-        val from = maxOf(Logbook.first(year), v.usedFrom?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.MIN)
-        val to = minOf(Logbook.last(year), today, v.usedUntil?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.MAX)
-        val days = (ChronoUnit.DAYS.between(from, to) + 1).toInt().coerceIn(0, 365)
+        val days = days(year, v, today)
         val rate = b.fixed * days / 365 / total!! + (if (v.paysFuel) b.fuel / 100 else 0.0) + (if (v.paysUpkeep) b.upkeep / 100 else 0.0)
         return Claim(rate, minOf(business, total), total, days)
     }

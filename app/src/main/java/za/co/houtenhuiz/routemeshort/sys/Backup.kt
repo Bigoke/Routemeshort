@@ -14,6 +14,7 @@ class DailyWork(context: Context, p: WorkerParameters) : CoroutineWorker(context
     override suspend fun doWork(): Result {
         val s = Store.get(applicationContext)
         Repeats.due(s.trips.value, LocalDate.now()).forEach { s.putTrip(it) }
+        Notes.remind(applicationContext, s); Detect.sync(applicationContext)
         return if (s.settings.value.backupFolder == null || Backup.run(applicationContext)) Result.success() else if (runAttemptCount < 3) Result.retry() else Result.failure()
     }
 

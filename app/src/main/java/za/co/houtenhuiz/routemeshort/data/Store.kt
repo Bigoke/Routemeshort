@@ -16,12 +16,14 @@ import java.io.File
 
 enum class Voice { ENGLISH, AFRIKAANS }
 enum class Prompt { SOUND, VOICE, BOTH, SILENT }
+/** How to let the next client know; the user always presses send. */
+enum class Tell { OFF, WHATSAPP, SMS }
 enum class AppLang { ENGLISH, AFRIKAANS }
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 enum class Field(val label: String) {
     TIME("Arrive between"), DATE("Date"), PRIORITY("Priority"), LOCK("Place in route"),
     CONTACT("Contact person"), PHONE("Phone"), EMAIL("Email"), NOTE("Note"),
-    TICKS("Tick list"), PARCELS("Parcels"), SIGN("Signature"), PHOTO("Photo")
+    LOAD("Weight"), TICKS("Tick list"), PARCELS("Parcels"), SIGN("Signature"), PHOTO("Photo")
 }
 
 data class Settings(
@@ -44,6 +46,12 @@ data class Settings(
     /** The ones used unless a route says otherwise. */
     val mainVehicle: String? = null,
     val mainDriver: String? = null,
+    val business: Business = Business(),
+    val tell: Tell = Tell.WHATSAPP,
+    val limits: Boolean = true,
+    val checkFirst: Boolean = false,
+    val detect: Boolean = false,
+    val reminded: Set<String> = emptySet(),
     val backupFolder: String? = null,
     val lastBackup: Long = 0,
     val fields: Set<Field> = emptySet(),
@@ -64,6 +72,8 @@ data class LogEntry(
     val from: String, val to: String, val meters: Double, val trip: String, val walking: Boolean = false,
     val business: Boolean = true, val reason: String = "",
     val vehicle: String? = null, val driver: String? = null,
+    /** Noticed by the phone and not looked at yet. */
+    val auto: Boolean = false,
 )
 
 data class SavedRoute(val ids: List<String>, val legs: List<RouteLeg>)
@@ -80,6 +90,19 @@ class Store private constructor(private val context: Context) {
     private val _places = MutableStateFlow(load("places", Json::place))
     private val _log = MutableStateFlow(load("log", Json::log))
     private val _visits = MutableStateFlow(load("visits", Json::visit))
+    /** A list in its own file; one with the same id is replaced. */
+    inner class Shelf<T>(private val file: String, private val id: (T) -> String, read: (JSONObject) -> T, private val write: (T) -> JSONObject) {
+        private val _all = MutableStateFlow(load(file, read)); val all: StateFlow<List<T>> = _all
+        fun put(x: T) { _all.update { l -> if (l.any { id(it) == id(x) }) l.map { if (id(it) == id(x)) x else it } else l + x }; keep() }
+        fun remove(k: String) { _all.update { l -> l.filter { id(it) != k } }; keep() }
+        fun merge(n: List<T>) { _all.update { l -> l.filter { x -> n.none { id(it) == id(x) } } + n }; keep() }
+        private fun keep() = save(file) { Json.array(_all.value, write).toString() }
+        fun json() = Json.array(_all.value, write)
+    }
+    val slips = Shelf("slips", Expense::id, Json::expense, Json::expense)
+    val checks = Shelf("checks", Check::id, Json::check, Json::check)
+    val invoices = Shelf("invoices", Invoice::id, Json::invoice, Json::invoice)
+
     private val _settings = MutableStateFlow(
         runCatching { Json.settings(JSONObject(read("settings")!!)) }.getOrDefault(Settings())
     )
@@ -151,11 +174,22 @@ class Store private constructor(private val context: Context) {
     /** The drive in progress, so its kilometres and time survive when Android closes the app. */
     data class Leg(val trip: String, val day: Long, val stop: String, val meters: Double, val run: Run)
     var leg: Leg?
-        get() = runCatching { JSONObject(File(dir, "leg.json").readText()).let { Leg(it.getString("trip"), it.getLong("day"), it.getString("stop"), it.getDouble("m"), Run(it.getDouble("d"), it.getDouble("v"), it.getDouble("t"))) } }.getOrNull()
-        set(v) { File(dir, "leg.json").let { f -> if (v == null) f.delete() else f.writeText(JSONObject().put("trip", v.trip).put("day", v.day).put("stop", v.stop).put("m", v.meters).put("d", v.run.drive).put("v", v.run.moving).put("t", v.run.top).toString()) } }
+        get() = runCatching { JSONObject(File(dir, "leg.json").readText()).let { Leg(it.getString("trip"), it.getLong("day"), it.getString("stop"), it.getDouble("m"), Run(it.getDouble("d"), it.getDouble("v"), it.getDouble("t"), it.optDouble("o", 0.0))) } }.getOrNull()
+        set(v) { File(dir, "leg.json").let { f -> if (v == null) f.delete() else f.writeText(JSONObject().put("trip", v.trip).put("day", v.day).put("stop", v.stop).put("m", v.meters).put("d", v.run.drive).put("v", v.run.moving).put("t", v.run.top).put("o", v.run.over).toString()) } }
 
     fun editVehicle(id: String, f: (Vehicle) -> Vehicle) = editSettings { s -> s.copy(vehicles = s.vehicles.map { if (it.id == id) f(it) else it }) }
     fun editDriver(id: String, f: (Driver) -> Driver) = editSettings { s -> s.copy(drivers = s.drivers.map { if (it.id == id) f(it) else it }) }
+
+    private fun dayOf(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
+
+    /** Best guess of the odometer now: the newest reading from a slip, a check or 1 March, plus the drives since. */
+    fun odometer(v: Vehicle): Double? {
+        val s = settings.value; val first = s.vehicles.firstOrNull()?.id
+        val readings = slips.all.value.filter { (it.vehicle ?: first) == v.id }.map { Care.Reading(it.date, it.odometer) } + checks.all.value.filter { it.vehicle == v.id }.map { Care.Reading(dayOf(it.at), it.odometer) } +
+            v.odometer.mapNotNull { (y, o) -> o.open?.let { Care.Reading(Logbook.first(y).toEpochDay(), it) } }
+        return Care.odometer(readings) { d -> log.value.filter { !it.walking && s.carOf(it) == v.id && dayOf(it.startedAt) > d }.sumOf { it.meters } / 1000 }
+    }
+    fun due(): List<Due> = settings.value.let { Care.due(it.vehicles, it.drivers, java.time.LocalDate.now().toEpochDay(), ::odometer) }
 
     fun putLog(e: LogEntry) { _log.update { l -> if (l.any { it.id == e.id }) l.map { if (it.id == e.id) e else it } else l + e }; saveLog() }
     fun addLog(e: LogEntry) { _log.update { it + e }; saveLog() }
@@ -177,7 +211,7 @@ class Store private constructor(private val context: Context) {
     fun backup(): String = JSONObject()
         .put("app", "Route Me Short").put("developer", "Houtenhuiz Development Studio").put("version", 1)
         .put("trips", Json.array(_trips.value, Json::trip)).put("places", Json.array(_places.value, Json::place))
-        .put("log", Json.array(_log.value, Json::log)).put("visits", Json.array(_visits.value, Json::visit)).put("settings", Json.settings(_settings.value.copy(orsKey = "")))
+        .put("log", Json.array(_log.value, Json::log)).put("visits", Json.array(_visits.value, Json::visit)).put("slips", slips.json()).put("checks", checks.json()).put("invoices", invoices.json()).put("settings", Json.settings(_settings.value.copy(orsKey = "")))
         .toString(1)
 
     /** Merges a backup into what is already here. Items in the backup win when both have the same one. */
@@ -194,8 +228,9 @@ class Store private constructor(private val context: Context) {
         _log.update { l -> l.filter { x -> g.none { it.id == x.id } } + g }
         saveTrips()
         _visits.update { l -> l.filter { x -> v.none { it.id == x.id } } + v }
+        o.optJSONArray("slips")?.let { slips.merge(Json.list(it, Json::expense)) }; o.optJSONArray("checks")?.let { checks.merge(Json.list(it, Json::check)) }; o.optJSONArray("invoices")?.let { invoices.merge(Json.list(it, Json::invoice)) }
         savePlaces(); saveLog(); save("visits") { Json.array(_visits.value, Json::visit).toString() }
-        if (s != null) editSettings { s.copy(orsKey = it.orsKey, backupFolder = it.backupFolder, lastBackup = it.lastBackup) }
+        if (s != null) editSettings { s.copy(orsKey = it.orsKey, backupFolder = it.backupFolder, lastBackup = it.lastBackup, detect = it.detect) }
         return t.size
     }
 

@@ -45,6 +45,8 @@ data class Stop(
     val arrivedPos: LatLng? = null,
     val plan: Planned? = null,
     val run: Run? = null,
+    /** Weight of the load for this stop in kg. */
+    val load: Double = 0.0,
 ) {
     val closed get() = departedAt != null || skipped
     val active get() = !leftOut && !skipped

@@ -42,6 +42,19 @@ object Share {
         return open(c, Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$n?text=" + Uri.encode(text))))
     }
 
+    /** The message for the next client, on the way or running late. */
+    fun words(s: Stop, arrive: Long, late: Boolean): String {
+        val hi = tr("Hi") + if (s.contact.isBlank()) "" else " " + s.contact.trim().substringBefore(' ')
+        return tr(if (late) "{0}, I am running late and now expect to be with you at about {1}. Sorry for the delay." else "{0}, I am on my way and expect to be with you at about {1}.", hi, clockAt(arrive))
+    }
+
+    /** Opens WhatsApp or SMS with the message typed in. The user still presses send. */
+    fun tell(c: Context, s: Stop, arrive: Long, late: Boolean, how: za.co.houtenhuiz.routemeshort.data.Tell): Boolean {
+        val n = PlaceParser.whatsappNumber(s.phone) ?: return false; val t = words(s, arrive, late)
+        fun sms() = open(c, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:+$n")).putExtra("sms_body", t))
+        return if (how == za.co.houtenhuiz.routemeshort.data.Tell.SMS) sms() else open(c, Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$n?text=" + Uri.encode(t)))) || sms()
+    }
+
     fun googleMaps(c: Context, p: LatLng, walking: Boolean) {
         val at = String.format(Locale.US, "%.6f,%.6f", p.lat, p.lng)
         if (!open(c, Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$at&mode=${if (walking) "w" else "d"}"))))
@@ -62,11 +75,11 @@ object Share {
 
     private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-    fun logbook(c: Context, year: Int, drives: List<Drive>, v: Vehicle, payer: Driver?, claim: CostScale.Claim?) {
-        val f = out(c, "Logbook $year ${clean(v.title)}.xlsx"); f.writeBytes(Logbook.workbook(year, drives, v, payer, claim)); send(c, f, XLSX)
+    fun logbook(c: Context, year: Int, drives: List<Drive>, v: Vehicle, payer: Driver?, claim: CostScale.Claim?, slips: List<Expense>, real: Costs.Actual?) {
+        val f = out(c, "Logbook $year ${clean(v.title)}.xlsx"); f.writeBytes(Logbook.workbook(year, drives, v, payer, claim, slips, real)); send(c, f, XLSX)
     }
 
-    fun logbookPdf(c: Context, year: Int, drives: List<Drive>, v: Vehicle, payer: Driver?, claim: CostScale.Claim?) = send(c, buildLogbook(c, year, drives, v, payer, claim), "application/pdf")
+    fun logbookPdf(c: Context, year: Int, drives: List<Drive>, v: Vehicle, payer: Driver?, claim: CostScale.Claim?, real: Costs.Actual?) = send(c, buildLogbook(c, year, drives, v, payer, claim, real), "application/pdf")
 
     private fun reportName(t: Trip, day: Long) = "Travel report ${clean(t.name)} ${LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("dd-MM-yyyy"))}"
     fun reportSheet(c: Context, t: Trip, day: Long, r: TravelReport, v: Vehicle?, d: Driver?) { val f = out(c, reportName(t, day) + ".xlsx"); f.writeBytes(Reports.workbook(t, day, r, v, d, ::clockAt)); send(c, f, XLSX) }
@@ -90,7 +103,7 @@ object Share {
         fun save(name: String): File { foot(); val f = out(c, name); f.outputStream().use { doc.writeTo(it) }; doc.close(); return f }
     }
 
-    fun buildLogbook(c: Context, year: Int, drives: List<Drive>, v: Vehicle, payer: Driver?, claim: CostScale.Claim?): File = Sheet(c).run {
+    fun buildLogbook(c: Context, year: Int, drives: List<Drive>, v: Vehicle, payer: Driver?, claim: CostScale.Claim?, real: Costs.Actual? = null): File = Sheet(c).run {
         val o = v.odometer[year] ?: Odometer(); val s = Logbook.summary(drives, o); val cols = listOf(m to 58f, m + 62 to 132f, m + 198 to 132f, m + 334 to 130f)
         fun d(x: LocalDate) = date(x.toEpochDay())
         fun km(v: Double?) = v?.let { "%,.1f km".format(Locale.US, it) } ?: tr("not filled in")
@@ -106,8 +119,8 @@ object Share {
             "Value with VAT" to v.value.takeIf { it > 0 }?.let { rand(it) }, "Used from" to v.usedFrom?.let { date(it) }, "Used until" to v.usedUntil?.let { date(it) }, "Pays for all fuel" to tr(if (v.paysFuel) "Yes" else "No"), "Pays maintenance" to tr(if (v.paysUpkeep) "Yes" else "No")))
         title("Kilometres")
         (listOf("Opening odometer, 1 March" to km(o.open), "Closing odometer, end of February" to km(o.close), "Total kilometres for the year" to km(s.total), "Business kilometres" to km(s.business)) +
-            (claim?.let { listOf(tr("Estimate from the SARS table, at R{0} per km", "%.2f".format(Locale.US, it.rate)) to rand(it.rand)) } ?: emptyList())).forEach { (a, b) -> text(tr(a), m, body, 260f); text(b, m + 270, bold, 200f); y += 16 }
-        if (claim != null) { text(tr("An estimate only. SARS works out the final amount, limited to the travel allowance."), m, soft, w - 2 * m); y += 14 }
+            (claim?.let { listOf(tr("Estimate from the SARS table, at R{0} per km", "%.2f".format(Locale.US, it.rate)) to rand(it.rand)) } ?: emptyList()) + (real?.let { listOf(tr("Estimate from actual costs, {0}% business", Math.round(it.share * 100)) to rand(it.rand)) } ?: emptyList())).forEach { (a, b) -> text(tr(a), m, body, 260f); text(b, m + 270, bold, 200f); y += 16 }
+        if (claim != null || real != null) { text(tr("An estimate only. SARS works out the final amount, limited to the travel allowance."), m, soft, w - 2 * m); y += 14 }
         y += 16; room(60f); heads()
         val many = drives.filter { it.business }.map { it.driver }.distinct().size > 1
         drives.filter { it.business }.sortedBy { it.date }.forEach { e ->
@@ -139,7 +152,7 @@ object Share {
         }
         title("The day")
         pairs(listOf("Started" to r.started?.let { clockAt(it) + " (" + tr("plan {0}", Fmt.clockMin(t.departMin)) + ")" }, "Finished" to r.finished?.let { clockAt(it) }, "Stops visited" to tr("{0} of {1}", r.visited, r.planStops), "On time" to if (r.judged > 0) tr("{0} of {1}", r.onTime, r.judged) else null,
-            "Average while moving" to r.movingAverage?.let { kmh(it) }, "Standing in traffic" to if (r.moving > 0) Fmt.duration(r.standing) else null, "Fuel, estimated" to v?.used(r.meters)?.let { "%.1f %s".format(Locale.US, it, if (v.fuel == Fuel.ELECTRIC) "kWh" else "l") }, "Fuel cost, estimated" to v?.cost(r.meters)?.let { "R %.2f".format(Locale.US, it) },
+            "Average while moving" to r.movingAverage?.let { kmh(it) }, "Above a speed limit" to (if (r.over >= 5) (if (r.over < 60) "${r.over.toInt()} s" else Fmt.duration(r.over)) else null), "Standing in traffic" to if (r.moving > 0) Fmt.duration(r.standing) else null, "Fuel, estimated" to v?.used(r.meters)?.let { "%.1f %s".format(Locale.US, it, if (v.fuel == Fuel.ELECTRIC) "kWh" else "l") }, "Fuel cost, estimated" to v?.cost(r.meters)?.let { "R %.2f".format(Locale.US, it) },
             "Skipped" to r.skipped.joinToString { it.name }, "Not visited" to r.open.joinToString { it.name }))
         val col = listOf(m, m + 178, m + 222, m + 266, m + 326, m + 366, m + 410, m + 458)
         fun heads() { listOf("Stop", "Planned", "Arrived", "Difference", "km", "Driving", "Average", "At stop").forEachIndexed { i, x -> text(tr(x), col[i], paint(8.5f, true), (col.getOrNull(i + 1) ?: (w - m)) - col[i] - 3) }; y += 7; line(); y += 14 }
@@ -154,6 +167,75 @@ object Share {
         }
         y += 4; room(20f); text(tr("Speeds and distances come from the phone's GPS. On time: within the arrival window, or at most 10 minutes after the plan."), m, paint(8f, color = Color.rgb(110, 120, 115)), wide)
         save(reportName(t, day) + ".pdf")
+    }
+
+    fun monthSheet(c: Context, title: String, cars: List<Pair<String, MonthRow>>, people: List<Pair<String, MonthRow>>) { val f = out(c, "Monthly summary ${clean(title)}.xlsx"); f.writeBytes(Monthly.workbook(title, cars, people)); send(c, f, XLSX) }
+    fun month(c: Context, title: String, cars: List<Pair<String, MonthRow>>, people: List<Pair<String, MonthRow>>) = send(c, buildMonth(c, title, cars, people), "application/pdf")
+
+    fun buildMonth(c: Context, title: String, cars: List<Pair<String, MonthRow>>, people: List<Pair<String, MonthRow>>): File = Sheet(c).run {
+        next(); text(tr("Monthly summary"), m, head, w - 2 * m); y += 20; text(title, m, body, 400f); y += 30
+        val gap = (w - 2 * m) / 3
+        listOf(Fmt.km(cars.sumOf { it.second.meters }) to "driven", Fmt.km(cars.sumOf { it.second.business }) to "for business", money(cars.sumOf { it.second.spent }) to "spent").forEachIndexed { i, (a, b) -> text(a, m + i * gap, paint(17f, true), gap - 6); y += 13; text(tr(b), m + i * gap, soft, gap - 6); y -= 13 }; y += 26; line()
+        val col = listOf(m, m + 150, m + 190, m + 246, m + 302, m + 362, m + 414, m + 464)
+        for ((t, l) in listOf("Vehicles" to cars, "Drivers" to people)) if (l.isNotEmpty()) {
+            room(70f); y += 26; text(tr(t), m, bold, 300f); y += 18
+            (listOf("Name", "Drives", "Distance", "Business", "Time", "Average", "On time") + if (t == "Vehicles") listOf("Slips") else emptyList()).forEachIndexed { i, x -> text(tr(x), col[i], paint(8.5f, true), (col.getOrNull(i + 1) ?: (w - m)) - col[i] - 3) }; y += 7; line(); y += 14
+            l.forEach { (n, r) -> room(18f); (listOf(n, "${r.drives}", Fmt.km(r.meters), Fmt.km(r.business), Fmt.duration(r.seconds), kmh(r.average), if (r.judged > 0) "${r.onTime} / ${r.judged}" else "-") + if (t == "Vehicles") listOf(money(r.spent)) else emptyList()).forEachIndexed { i, x -> text(x, col[i], if (i == 0) body else soft, (col.getOrNull(i + 1) ?: (w - m + 4)) - col[i] - 3) }; y += 16 }
+        }
+        save("Monthly summary ${clean(title)}.pdf")
+    }
+
+    private fun money(x: Double) = za.co.houtenhuiz.routemeshort.ui.rand(x)
+
+    fun invoice(c: Context, i: Invoice, b: Business) = send(c, buildInvoice(c, i, b), "application/pdf", i.email)
+
+    /** With VAT it carries everything SARS asks on a tax invoice: both parties, number, date, amounts without and with tax. */
+    fun buildInvoice(c: Context, i: Invoice, b: Business): File = Sheet(c).run {
+        val right = w - m; val half = 250f
+        fun end(s: String, x: Float, p: TextPaint) = k.drawText(s, x - p.measureText(s), y, p)
+        fun block(x: Float, title: String, l: List<String>): Float { val top = y; text(tr(title), x, soft, half); y += 15; l.filter { it.isNotBlank() }.forEachIndexed { n, t -> text(t, x, if (n == 0) bold else body, half); y += 14 }; val e = y; y = top; return e }
+        next(); text(tr(if (i.vat) "Tax invoice" else "Invoice"), m, head, 300f); end(i.code, right, paint(15f, true)); y += 34
+        val a = block(m, "From", listOf(b.name) + b.address.lines() + listOf(if (i.vat) tr("VAT number {0}", b.vatNo) else "", b.phone, b.email))
+        val z = block(m + 270, "To", listOf(i.client) + i.address.lines() + listOf(if (i.vatNo.isNotBlank()) tr("VAT number {0}", i.vatNo) else "", i.email)); y = maxOf(a, z) + 14
+        listOf("Date" to date(i.date), "Pay before" to date(i.due)).forEachIndexed { n, (t, v) -> text(tr(t), m + n * 270, soft, 90f); text(v, m + n * 270 + 70, body, 120f) }; y += 28
+        fun heads() { text(tr("Description"), m, bold, 240f); end(tr("Quantity"), m + 330, bold); end(tr("Price"), m + 420, bold); end(tr("Amount"), right, bold); y += 8; line(); y += 16 }
+        heads()
+        i.lines.forEach { l ->
+            val lay = android.text.StaticLayout.Builder.obtain(l.text, 0, l.text.length, body, 240).build(); if (room(lay.height + 10f)) heads()
+            k.save(); k.translate(m, y - 10); lay.draw(k); k.restore()
+            end(listOf(num(l.qty), l.unit).filter { it.isNotBlank() }.joinToString(" "), m + 330, body); end(money(l.price), m + 420, body); end(money(l.amount), right, body); y += lay.height + 6
+        }
+        room(90f); line(); y += 18
+        (if (i.vat) listOf("Total without VAT" to i.net, "VAT at 15%" to i.tax) else emptyList()).forEach { (t, v) -> end(tr(t), m + 420, body); end(money(v), right, body); y += 17 }
+        val big = paint(14f, true); y += 4; end(tr(if (i.vat) "Total with VAT" else "Total"), m + 420, big); end(money(i.total), right, big); y += 34
+        for ((t, v) in listOf("Payment" to b.bank, "Note" to i.note)) if (v.isNotBlank()) { room(40f + v.lines().size * 14); text(tr(t), m, bold, 300f); y += 16; v.lines().forEach { text(it, m, body, w - 2 * m); y += 14 }; if (t == "Payment") { text(tr("Reference: {0}", i.code), m, body, 300f); y += 14 }; y += 12 }
+        save("${clean(b.name.ifBlank { "Invoice" })} ${i.code}.pdf")
+    }
+
+    fun check(c: Context, store: za.co.houtenhuiz.routemeshort.data.Store, x: Check, v: Vehicle, d: Driver?) = send(c, buildCheck(c, store, x, v, d), "application/pdf")
+
+    fun buildCheck(c: Context, store: za.co.houtenhuiz.routemeshort.data.Store, x: Check, v: Vehicle, d: Driver?): File = Sheet(c).run {
+        val red = paint(10.5f, true, Color.rgb(176, 72, 10)); val day = dayOf(x.at)
+        fun row(a: String, b: String?) { if (!b.isNullOrBlank()) { text(tr(a), m, soft, 130f); text(b, m + 140, body, 360f); y += 17 } }
+        next(); text(tr("Vehicle check"), m, head, w - 2 * m); y += 28
+        row("Vehicle", listOf(v.full.ifBlank { v.title }, v.reg).filter { it.isNotBlank() }.joinToString(", ")); row("Driver", d?.name); row("Date", date(day) + " " + clockAt(x.at)); row("Odometer", x.odometer.takeIf { it > 0 }?.let { "%,.0f km".format(Locale.US, it) }); row("Fuel in the tank", if (x.fuel < 0) null else if (x.fuel == 0) tr("Empty") else if (x.fuel == 8) tr("Full") else "${x.fuel / 2}/4".replace("2/4", "1/2"))
+        y += 8; line(); y += 18
+        x.items.forEach { t ->
+            room(20f); text(tr(t.name), m, body, 220f); text(tr(if (t.ok == null) "Not checked" else if (t.ok) "Good" else if (t.fixed) "Problem, since fixed" else "Problem"), m + 240, if (t.ok == false) red else body, 270f); y += 16
+            if (t.ok == false && t.note.isNotBlank()) { text(t.note.replace('\n', ' '), m + 12, soft, w - 2 * m - 12); y += 15 }
+            t.photos.forEach { p -> y = picture(store, p, 170f, 240f) }
+        }
+        x.signature?.let { room(130f); y += 12; text(tr("Signature"), m, bold, 300f); y += 8; y = picture(store, it, 90f, 220f); text(d?.name.orEmpty(), m, body, 300f) }
+        save("Vehicle check ${clean(v.title)} ${LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("dd-MM-yyyy"))}.pdf")
+    }
+
+    /** Draws a stored picture at the current height and returns where the next line goes. */
+    private fun Sheet.picture(store: za.co.houtenhuiz.routemeshort.data.Store, name: String, maxH: Float, maxW: Float): Float {
+        val f = File(store.photos, name); val q = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }; android.graphics.BitmapFactory.decodeFile(f.path, q)
+        var z = 1; while (q.outWidth / z > 1200 || q.outHeight / z > 1200) z *= 2
+        val b = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = z }) ?: return y
+        val g = minOf(maxW / b.width, maxH / b.height); room(b.height * g + 14); k.drawBitmap(b, null, android.graphics.RectF(m + 12, y, m + 12 + b.width * g, y + b.height * g), Paint(Paint.FILTER_BITMAP_FLAG))
+        return y + b.height * g + 18
     }
 
     private data class Four(val a: String, val b: Double, val c: Double, val d: (Double) -> String)

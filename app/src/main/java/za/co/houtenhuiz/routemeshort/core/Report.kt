@@ -3,29 +3,31 @@ package za.co.houtenhuiz.routemeshort.core
 /** What was planned for the drive to a stop. Kept from the moment it starts, so later changes can't rewrite it. */
 data class Planned(val arrive: Long, val drive: Double, val meters: Double)
 
-/** What the phone measured on the way: seconds on the road, seconds really moving, and the top speed in km/h. */
-data class Run(val drive: Double, val moving: Double, val top: Double)
+/** What the phone measured on the way: seconds on the road, seconds really moving, the top speed in km/h, and seconds clearly above a known limit. */
+data class Run(val drive: Double, val moving: Double, val top: Double, val over: Double = 0.0)
 
 /** Adds up one drive from the GPS positions. */
 class RunMeter(private val walking: Boolean, start: Run = Run(0.0, 0.0, 0.0)) {
     var drive = start.drive; private set
     var moving = start.moving; private set
     var top = start.top; private set
+    var over = start.over; private set
     private var at: LatLng? = null; private var ms = 0L; private var before = 0.0
 
     /** @param speed metres per second, or null when the phone doesn't know it */
-    fun add(p: LatLng, speed: Double?, accuracy: Double, timeMs: Long) {
+    fun add(p: LatLng, speed: Double?, accuracy: Double, timeMs: Long, limit: Int? = null) {
         val old = at
         if (old != null && timeMs > ms) {
             val dt = (timeMs - ms) / 1000.0; drive += dt
             val v = speed ?: (Geo.distance(old, p) / dt)
             if (v > if (walking) 0.4 else 1.0) moving += dt
+            if (limit != null && speed != null && speed * 3.6 > limit + 5) over += dt
             // One odd reading is not a top speed: it must hold for two readings in a row
             if (speed != null && accuracy <= 25 && speed < 70) { top = maxOf(top, minOf(before, speed) * 3.6); before = speed } else before = 0.0
         }
         at = p; ms = timeMs
     }
-    fun run() = Run(drive, moving, top)
+    fun run() = Run(drive, moving, top, over)
 }
 
 data class ReportLeg(
@@ -55,6 +57,7 @@ data class TravelReport(val started: Long?, val finished: Long?, val legs: List<
     val planVisit get() = done.filter { it.visit != null }.sumOf { it.planVisit }
     val moving get() = done.sumOf { it.run?.moving ?: 0.0 }
     val standing get() = done.sumOf { l -> l.run?.let { (it.drive - it.moving).coerceAtLeast(0.0) } ?: 0.0 }
+    val over get() = done.sumOf { it.run?.over ?: 0.0 }
     val average get() = speed(meters, drive)
     val movingAverage get() = speed(done.filter { it.run != null }.sumOf { it.meters ?: 0.0 }, moving)
     val top get() = done.maxOfOrNull { it.run?.top ?: 0.0 }?.takeIf { it > 0 }
@@ -88,7 +91,7 @@ object Reports {
             listOf("Driver", d?.name), listOf("Employee number", d?.staff), listOf("Vehicle", v?.full?.ifBlank { v.title }), listOf("Registration", v?.reg), emptyList(),
             listOf(null, b("Planned"), b("Actual")), listOf("Distance (km)", km(r.planMeters), km(r.meters)), listOf("Driving (min)", min(r.planDrive), min(r.drive)), listOf("At stops (min)", min(r.planVisit), min(r.visit)), emptyList(),
             listOf("Planned start", Fmt.clockMin(t.departMin)), listOf("Started", r.started?.let(time)), listOf("Finished", r.finished?.let(time)), listOf("Stops visited", r.visited.toDouble()), listOf("Stops skipped", r.skipped.size.toDouble()), listOf("On time", "${r.onTime} / ${r.judged}"),
-            listOf("Average speed (km/h)", one(r.average)), listOf("Average while moving (km/h)", one(r.movingAverage)), listOf("Top speed (km/h)", one(r.top)), listOf("Standing in traffic (min)", min(r.standing)),
+            listOf("Average speed (km/h)", one(r.average)), listOf("Average while moving (km/h)", one(r.movingAverage)), listOf("Top speed (km/h)", one(r.top)), listOf("Standing in traffic (min)", min(r.standing)), listOf("Above a known speed limit (min)", min(r.over)),
             listOf("Fuel, estimated (l or kWh)", one(v?.used(r.meters))), listOf("Fuel cost, estimated (R)", one(v?.cost(r.meters))), emptyList(), listOf("Made with Route Me Short by Houtenhuiz Development Studio."),
         )
         val rows = listOf(listOf("No.", "Stop", "Address", "Planned arrival", "Arrived", "Difference (min)", "Left", "Planned km", "Actual km", "Planned drive (min)", "Actual drive (min)", "Average km/h", "Top km/h", "Planned visit (min)", "Actual visit (min)").map { b(it) }) +

@@ -35,12 +35,12 @@ import java.util.Locale
 private fun icon(f: Field): ImageVector = when (f) {
     Field.TIME -> Icons.Rounded.Schedule; Field.DATE -> Icons.Rounded.CalendarMonth; Field.PRIORITY -> Icons.Rounded.Flag; Field.LOCK -> Icons.Rounded.Lock
     Field.CONTACT -> Icons.Rounded.Person; Field.PHONE -> Icons.Rounded.Phone; Field.EMAIL -> Icons.Rounded.Email; Field.NOTE -> Icons.AutoMirrored.Rounded.Notes; Field.PHOTO -> Icons.Rounded.Photo
-    Field.TICKS -> Icons.Rounded.Checklist; Field.PARCELS -> Icons.Rounded.Inventory2; Field.SIGN -> Icons.Rounded.Draw
+    Field.LOAD -> Icons.Rounded.Scale; Field.TICKS -> Icons.Rounded.Checklist; Field.PARCELS -> Icons.Rounded.Inventory2; Field.SIGN -> Icons.Rounded.Draw
 }
 
 private fun used(s: Stop, f: Field) = when (f) {
     Field.TIME -> s.from != null || s.to != null; Field.DATE -> s.date != null; Field.PRIORITY -> s.optional; Field.LOCK -> s.lock != Lock.NONE
-    Field.CONTACT -> s.contact.isNotBlank(); Field.PHONE -> s.phone.isNotBlank(); Field.EMAIL -> s.email.isNotBlank(); Field.TICKS -> s.ticks.isNotEmpty(); Field.PARCELS -> s.parcels.isNotEmpty(); Field.SIGN -> s.signature != null; Field.NOTE -> s.note.isNotBlank(); Field.PHOTO -> s.photo != null
+    Field.CONTACT -> s.contact.isNotBlank(); Field.PHONE -> s.phone.isNotBlank(); Field.EMAIL -> s.email.isNotBlank(); Field.LOAD -> s.load > 0; Field.TICKS -> s.ticks.isNotEmpty(); Field.PARCELS -> s.parcels.isNotEmpty(); Field.SIGN -> s.signature != null; Field.NOTE -> s.note.isNotBlank(); Field.PHOTO -> s.photo != null
 }
 
 @Composable
@@ -110,6 +110,7 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
                 Field.CONTACT -> Edit("Contact person", s.contact, KeyboardCapitalization.Words) { v -> set { it.copy(contact = v) } }
                 Field.PHONE -> Edit("Phone", s.phone, type = KeyboardType.Phone) { v -> set { it.copy(phone = v) } }
                 Field.EMAIL -> Edit("Email", s.email, type = KeyboardType.Email) { v -> set { it.copy(email = v.trim()) } }
+                Field.LOAD -> Edit("Weight of the load (kg)", num(s.load), type = KeyboardType.Decimal) { v -> set { it.copy(load = dec(v) ?: 0.0) } }
                 Field.TICKS -> Ticks(s, ::set)
                 Field.PARCELS -> Parcels(vm, s, false, ::set)
                 Field.SIGN -> Line(Icons.Rounded.Draw, "Signature", if (s.signature != null) s.signedBy.ifBlank { tr("Signed") } else "You can also sign when you arrive") { FilledTonalButton({ ask = "sign" }) { Text(if (s.signature == null) "Sign" else "Sign again") } }

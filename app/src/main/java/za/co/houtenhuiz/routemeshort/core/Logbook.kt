@@ -23,13 +23,17 @@ object Logbook {
     }
 
     /** One logbook per vehicle, as SARS asks. [taxpayer] is whoever claims. */
-    fun workbook(year: Int, drives: List<Drive>, v: Vehicle, taxpayer: Driver?, claim: CostScale.Claim? = null): ByteArray {
+    fun workbook(year: Int, drives: List<Drive>, v: Vehicle, taxpayer: Driver?, claim: CostScale.Claim? = null, slips: List<Expense> = emptyList(), actual: Costs.Actual? = null): ByteArray {
         val o = v.odometer[year] ?: Odometer(); val s = summary(drives, o); val b = SheetWriter::Bold
         val rows = drives.filter { it.business }.sortedBy { it.date }; val many = rows.map { it.driver }.distinct().size > 1
-        val end = rows.size + 1
+        // Slips stand on their own lines between the trips, in the two cost columns of the SARS form
+        val costs = slips.filter { it.kind.running && year(LocalDate.ofEpochDay(it.date)) == year }
+        val lines = (rows.map { it.date to (listOf(it.date, null, null, Math.round(it.km * 10) / 10.0, Math.round(it.km * 10) / 10.0, it.from, it.to, it.reason, null, null) + if (many) listOf(it.driver) else emptyList()) } +
+            costs.filter { it.kind in listOf(Spend.FUEL, Spend.REPAIR, Spend.TYRES) }.map { x -> val d = LocalDate.ofEpochDay(x.date); d to listOf<Any?>(d, null, null, null, null, null, null, listOf(x.kind.label, x.supplier).filter { it.isNotBlank() }.joinToString(", "), if (x.kind == Spend.FUEL) x.amount else null, if (x.kind != Spend.FUEL) x.amount else null) }).sortedBy { it.first }.map { it.second }
+        val end = lines.size + 1
+        fun total(c: String, v: Double) = SheetWriter.Formula(if (lines.isEmpty()) "0" else "SUM(${c}2:$c$end)", v)
         val bookRows = listOf(listOf("Date", "Opening kilometres", "Closing kilometres", "Total kms", "Business kms", "From", "To", "Reason", "Fuel and oil (R)", "Repairs and maintenance (R)").map { b(it) } + if (many) listOf(b("Driver")) else emptyList()) +
-            rows.map { listOf(it.date, null, null, Math.round(it.km * 10) / 10.0, Math.round(it.km * 10) / 10.0, it.from, it.to, it.reason) + if (many) listOf(null, null, it.driver) else emptyList() } +
-            listOf(listOf(b("Total"), null, null, SheetWriter.Formula(if (rows.isEmpty()) "0" else "SUM(D2:D$end)", s.business), SheetWriter.Formula(if (rows.isEmpty()) "0" else "SUM(E2:E$end)", s.business)))
+            lines + listOf(listOf(b("Total"), null, null, total("D", s.business), total("E", s.business), null, null, null, total("I", costs.filter { it.kind == Spend.FUEL }.sumOf { it.amount }), total("J", costs.filter { it.kind == Spend.REPAIR || it.kind == Spend.TYRES }.sumOf { it.amount })))
         val totalKm = s.total; val sum = ArrayList<List<Any?>>()
         fun add(vararg x: Any?): Int { sum += x.toList(); return sum.size }
         add(b("Travel logbook, tax year $year")); add("Period", "${dmy(first(year))} to ${dmy(last(year))}")
@@ -42,8 +46,14 @@ object Logbook {
         val k = add("Business kilometres", SheetWriter.Formula("Logbook!E${end + 1}", s.business))
         add("Private kilometres", if (totalKm == null) null else SheetWriter.Formula("B$t-B$k", totalKm - s.business)); add()
         if (claim != null) { add(b("Estimate from the SARS cost table")); add("Days counted", claim.days.toDouble()); add("Rate per kilometre (R)", Math.round(claim.rate * 100) / 100.0); add("Estimated cost of business travel (R)", Math.round(claim.rand * 100) / 100.0); add("An estimate only. SARS works out the final amount, and it can't be more than the travel allowance you received."); add() }
+        if (actual != null) {
+            add(b("Estimate from actual costs")); actual.byKind.forEach { (k, v) -> add(k.label + " (R)", cents(v)) }; add("Wear and tear, value over seven years (R)", cents(actual.wear))
+            add("Business part (%)", Math.round(actual.share * 1000) / 10.0); add("Estimated cost of business travel (R)", cents(actual.rand)); add("Only slips saved in the app are counted. Keep the slips themselves."); add()
+        }
         add("Made with Route Me Short by Houtenhuiz Development Studio. Check it before you submit it to SARS.")
-        return SheetWriter().sheet("Summary", listOf(38, 26), sum).sheet("Logbook", listOf(12, 12, 12, 11, 11, 30, 30, 30, 13, 16) + if (many) listOf(22) else emptyList(), bookRows).bytes()
+        return SheetWriter().sheet("Summary", listOf(38, 26), sum).sheet("Logbook", listOf(12, 12, 12, 11, 11, 30, 30, 30, 13, 16) + if (many) listOf(22) else emptyList(), bookRows).let { w ->
+            if (costs.isEmpty()) w else w.sheet("Slips", listOf(12, 24, 28, 12, 10, 12, 30), listOf(listOf("Date", "Kind", "Supplier", "Amount (R)", "Litres", "Odometer", "Note").map { b(it) }) + costs.sortedBy { it.date }.map { listOf(LocalDate.ofEpochDay(it.date), it.kind.label, it.supplier, it.amount, it.litres.takeIf { x -> x > 0 }, it.odometer.takeIf { x -> x > 0 }, it.note) })
+        }.bytes()
     }
 
     private fun dmy(d: LocalDate) = "%02d/%02d/%d".format(d.dayOfMonth, d.monthValue, d.year)

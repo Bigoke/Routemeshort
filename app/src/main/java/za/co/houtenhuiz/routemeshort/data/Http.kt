@@ -32,7 +32,7 @@ class Pace(private val gapMs: Long) {
 }
 
 object Http {
-    const val AGENT = "RouteMeShort/1.2 (Houtenhuiz Development Studio; info@houtenhuiz.co.za)"
+    const val AGENT = "RouteMeShort/1.3 (Houtenhuiz Development Studio; info@houtenhuiz.co.za)"
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build()
 
@@ -43,6 +43,8 @@ object Http {
 
     suspend fun post(url: String, json: String, key: String): String =
         send(Request.Builder().url(url).header("Authorization", key).post(json.toRequestBody("application/json".toMediaType())), client)
+
+    suspend fun post(url: String, json: String): String = send(Request.Builder().url(url).post(json.toRequestBody("application/json".toMediaType())), client)
 
     suspend fun form(url: String, name: String, value: String): String =
         send(Request.Builder().url(url).post(okhttp3.FormBody.Builder().add(name, value).build()), client)

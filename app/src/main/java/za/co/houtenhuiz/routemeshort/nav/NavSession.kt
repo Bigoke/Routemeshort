@@ -31,6 +31,13 @@ data class NavState(
     val offline: Boolean = false,
     val late: String? = null,
     val weather: String? = null,
+    /** Speed limit here when the map knows it, and whether you are clearly above it. */
+    val limit: Int? = null,
+    val over: Boolean = false,
+    /** Standing still, so reading and tapping is safe. */
+    val still: Boolean = false,
+    /** Just left a stop: offer to tell the next client. */
+    val tell: Boolean = false,
 ) {
     /** On the way to the end point, after the last stop. */
     val home get() = stopId == END
@@ -51,6 +58,9 @@ object NavSession {
     private var driven = 0.0
     private var meter = RunMeter(false)
     private var savedAt = 0L
+    private var limits: List<Limit> = emptyList()
+    private var overSince = 0L
+    private var overTold = false
     private var legStart = 0L
     private var fromName = ""
     private var lastRoute = 0L
@@ -98,7 +108,7 @@ object NavSession {
         val t = store.trip(tripId) ?: return false
         val list = t.stopsOn(day).filter { !it.leftOut }
         val s = list.firstOrNull { !it.closed } ?: if (t.headingBack(day)) t.endStop(day) else null
-        job?.cancel(); engine = null; driven = 0.0; legStart = System.currentTimeMillis(); lastRoute = 0
+        job?.cancel(); engine = null; limits = emptyList(); overSince = 0; overTold = false; driven = 0.0; legStart = System.currentTimeMillis(); lastRoute = 0
         if (s == null) { stop(); return false }
         val walk = t.mode == TravelMode.WALK
         val kept = store.leg?.takeIf { it.trip == tripId && it.day == day && it.stop == s.id }
@@ -124,7 +134,7 @@ object NavSession {
             if (d > 8 && d < 5000) { driven += d; last = l }
         } else if (l.accuracy < 60 || prev == null) last = l
         if (!st.arrived) {
-            meter.add(p, if (l.hasSpeed()) l.speed.toDouble() else null, l.accuracy.toDouble(), l.elapsedRealtimeNanos / 1_000_000)
+            meter.add(p, if (l.hasSpeed()) l.speed.toDouble() else null, l.accuracy.toDouble(), l.elapsedRealtimeNanos / 1_000_000, st.limit)
             if (System.currentTimeMillis() - savedAt > 15_000) { savedAt = System.currentTimeMillis(); keepLeg(st) }
         }
         if (st.arrived) { _state.update { it?.copy(pos = p) }; return }
@@ -139,10 +149,26 @@ object NavSession {
         val sec = g.remainingSec * traffic(st.day).at((System.currentTimeMillis() - dayStart(LocalDate.now().toEpochDay())) / 1000.0)
         val eta = System.currentTimeMillis() + (sec * 1000).toLong()
         _state.update { it?.copy(progress = g, pos = p, bearing = if (l.hasBearing()) l.bearing else it.bearing, arriveAt = eta, late = checkLate(st, sec)) }
+        checkSpeed(l, g)
         checkWeather(st, p)
         if (g.arrived) arrive()
         else if (g.offRoute && job?.isActive != true && System.currentTimeMillis() - lastRoute > 8000) { sounds?.offRoute(); reroute(p) }
     }
+
+    /** Warns once each time the limit is passed for three seconds; a little over or a moment over is left alone. */
+    private fun checkSpeed(l: Location, g: NavProgress) {
+        val set = store.settings.value; val whole = _state.value?.leg?.points?.let { total } ?: 0.0
+        val lim = if (set.limits) Limits.at(limits, whole - g.remaining) else null
+        val kmh = if (l.hasSpeed()) l.speed * 3.6 else 0.0; val now = l.elapsedRealtimeNanos / 1_000_000
+        val fast = lim != null && kmh > lim + 5
+        if (fast) { if (overSince == 0L) overSince = now } else { overSince = 0; if (lim == null || kmh < lim) overTold = false }
+        val over = fast && now - overSince >= 3000
+        if (over && !overTold) { overTold = true; sounds?.warn(tr("The limit is {0}", lim)) }
+        _state.update { it?.copy(limit = lim, over = over, still = l.hasSpeed() && l.speed < 1, tell = it.tell && driven < 150) }
+    }
+    private var total = 0.0
+
+    fun told() = _state.update { it?.copy(tell = false) }
 
     private fun keepLeg(st: NavState) { val x = Store.Leg(st.tripId, st.day, st.stopId, driven, meter.run()); scope.launch(Dispatchers.IO) { runCatching { store.leg = x } } }
 
@@ -193,7 +219,11 @@ object NavSession {
             if (_state.value?.stopId != st.stopId) return@launch
             // Keep a working route instead of swapping it for an old one
             if (live == null && engine != null) return@launch
-            engine = NavEngine(leg, st.walking)
+            engine = NavEngine(leg, st.walking); limits = emptyList(); total = leg.points.zipWithNext { a, b -> Geo.distance(a, b) }.sum()
+            if (!st.walking && store.settings.value.limits) scope.launch {
+                val l = runCatching { withContext(Dispatchers.IO) { SpeedLimits.of(leg) } }.onFailure { android.util.Log.w("Routing", "limits: $it") }.getOrDefault(emptyList())
+                if (_state.value?.leg === leg) limits = l
+            }
             _state.update { it?.copy(leg = leg, offline = live == null) }
             last?.let { onLocation(it) }
         }
@@ -236,7 +266,7 @@ object NavSession {
         editStop { it.copy(departedAt = now) }
         if (st.home) { stop(); return }
         store.trip(st.tripId)?.let { t -> t.stops.firstOrNull { it.id == st.stopId }?.let { s -> store.addVisit(Visit(name = s.name, pos = s.pos, arrived = s.arrivedAt ?: now, left = now, trip = t.name, note = s.note)) } }
-        next(st.tripId, st.day)
+        if (next(st.tripId, st.day)) store.trip(st.tripId)?.target(_state.value!!.stopId, st.day)?.let { n -> if (!_state.value!!.home && store.settings.value.tell != Tell.OFF && PlaceParser.whatsappNumber(n.phone) != null) _state.update { it?.copy(tell = true) } }
     }
 
     fun skip() {

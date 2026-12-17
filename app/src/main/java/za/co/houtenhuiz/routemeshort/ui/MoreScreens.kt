@@ -65,6 +65,9 @@ fun SettingsScreen(vm: AppViewModel) {
     var sounds by remember { mutableStateOf<Sounds?>(null) }
     DisposableEffect(Unit) { onDispose { sounds?.close() } }
     fun hear(walk: Boolean) { sounds?.close(); sounds = Sounds(context, walk) { vm.store.settings.value }.also { it.example() } }
+    // Android wants these one after the other: first the sensors, then "all the time" on its own screen
+    val always = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (za.co.houtenhuiz.routemeshort.sys.Detect.allowed(context)) { set { it.copy(detect = true) }; za.co.houtenhuiz.routemeshort.sys.Detect.sync(context) } else vm.message = "To notice drives, location must be allowed all the time, and physical activity too. You can change this in the phone's app settings." }
+    val sensors = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (android.os.Build.VERSION.SDK_INT >= 29) always.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) else { set { it.copy(detect = true) }; za.co.houtenhuiz.routemeshort.sys.Detect.sync(context) } }
     Page("Settings", null) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             Label("Language", Modifier.offset(y = (-8).dp))
@@ -78,6 +81,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 Line(Icons.Rounded.RecordVoiceOver, "Voice language", if (s.voice == Voice.AFRIKAANS) "Uses the phone's Afrikaans voice if one is installed" else null)
                 Choice(listOf(Voice.ENGLISH to "English", Voice.AFRIKAANS to "Afrikaans"), s.voice) { v -> set { it.copy(voice = v) } }
                 Toggle(Icons.Rounded.Vibration, "Vibrate", null, s.vibrate) { v -> set { it.copy(vibrate = v) } }
+                Toggle(Icons.Rounded.Speed, "Speed limits", "Shown and warned about where the map knows them. Road signs always count first.", s.limits) { v -> set { it.copy(limits = v) } }
                 Toggle(Icons.Rounded.Signpost, "Show street names", null, s.showStreet) { v -> set { it.copy(showStreet = v) } }
             }
             Label("Planning")
@@ -94,6 +98,14 @@ fun SettingsScreen(vm: AppViewModel) {
             Group {
                 Line(Icons.Rounded.DirectionsCar, "Vehicles", s.vehicles.joinToString(", ") { it.title }.ifBlank { tr("SARS details, fuel cost and odometer") }, onClick = { vm.open(Screen.Vehicles) })
                 Line(Icons.Rounded.Person, "Drivers", s.drivers.joinToString(", ") { it.name }.ifBlank { tr("Shown on reports and logbooks") }, onClick = { vm.open(Screen.Drivers) })
+                Toggle(Icons.Rounded.Checklist, "Vehicle check before driving", "Asked before the first drive of the day", s.checkFirst) { v -> set { it.copy(checkFirst = v) } }
+                Toggle(Icons.Rounded.DirectionsCar, "Notice forgotten drives", "Records a drive when you forget to start navigation. You choose business or private afterwards.", s.detect) { v -> if (v) ask = "detect" else { set { it.copy(detect = false) }; za.co.houtenhuiz.routemeshort.sys.Detect.sync(context) } }
+            }
+            Label("Clients")
+            Group {
+                Line(Icons.Rounded.Business, "Your business", s.business.name.ifBlank { tr("Details and rates for invoices") }, onClick = { vm.open(Screen.BusinessView) })
+                Line(Icons.AutoMirrored.Rounded.Send, "Tell the next client", "Offered when you leave a stop, and when you stand still while running late")
+                Choice(listOf(Tell.WHATSAPP to "WhatsApp", Tell.SMS to "SMS", Tell.OFF to "Off"), s.tell) { v -> set { it.copy(tell = v) } }
             }
             Label("Address search")
             Group {
@@ -126,6 +138,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }, confirmButton = { TextButton({ set { it.copy(orsKey = t) }; ask = "" }) { Text("Save") } }, dismissButton = { TextButton({ ask = "" }) { Text("Cancel") } })
         }
+        "detect" -> AskDialog("Notice forgotten drives?", "The phone then tells the app when you are in a vehicle, also when the app is closed. The app records where the drive started and ended and how far it was. This stays on your phone, uses some battery, and needs location to be allowed all the time.", "Go on", { ask = "" }) { sensors.launch(za.co.houtenhuiz.routemeshort.sys.Detect.needed().toTypedArray()) }
         "maps" -> AskDialog("Delete offline maps?", "You can save them again from each route.", "Delete", { ask = "" }) { OfflineMaps.clear(context) { maps = 0 } }
     }
 }
@@ -176,9 +189,16 @@ fun LogScreen(vm: AppViewModel) {
                     else Line(Icons.Rounded.Calculate, "Estimate from the SARS table", claim?.let { tr("R{0} so far, at R{1} per km", "%,.0f".format(Locale.US, it.rand), "%.2f".format(Locale.US, it.rate)) } ?: when (CostScale.missing(year, car, sum.total)) {
                         CostScale.Missing.VALUE -> "Fill in what the vehicle cost"; CostScale.Missing.ODOMETER -> "Fill in both odometer readings"; CostScale.Missing.COMPANY -> "Not for a company car"; else -> "No table in the app for this tax year"
                     }, onClick = { why = true })
+                    if (car != null) vm.store.slips.all.collectAsStateWithLifecycle().value.let { slips ->
+                        val a = Costs.actual(year, car, slips.filter { (it.vehicle ?: s.vehicles.first().id) == car.id }, sum.business, sum.total, today)
+                        Line(Icons.Rounded.ReceiptLong, "Slips and costs", a?.let { tr("R{0} so far by actual costs", "%,.0f".format(Locale.US, it.rand)) } ?: "Photograph fuel and repair slips", onClick = { vm.open(Screen.Slips) })
+                    }
+                    Line(Icons.Rounded.Insights, "Monthly summary", "Per vehicle and per driver", onClick = { vm.open(Screen.Month) })
+                    Line(Icons.Rounded.RequestQuote, "Invoices", "Bill clients for travel and time", onClick = { vm.open(Screen.Invoices) })
                     Line(Icons.Rounded.IosShare, "Share for your tax return", "Excel or PDF, in the order SARS asks for", onClick = { if (car == null) vm.addVehicle() else share = true })
                 }
             }
+            if (mine.any { it.auto }) item { Notice("Drives marked \"Noticed\" aren't in your business kilometres yet. Tap each one to choose.", false, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp)) }
             if (sum.problem) item { Notice("The logged kilometres are more than the odometer allows. Check the readings.", true, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp)) { odo = true } }
             if (sum.noReason > 0) item { Notice(if (sum.noReason == 1) "1 business trip has no reason yet. SARS asks for one." else tr("{0} business trips have no reason yet. SARS asks for one.", sum.noReason), true, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp)) }
             if (mine.isEmpty()) item { Text("Each drive between stops is added here as you navigate.", Modifier.padding(24.dp), color = c.onSurfaceVariant) }
@@ -186,10 +206,10 @@ fun LogScreen(vm: AppViewModel) {
                 item { Row(Modifier.fillMaxWidth().padding(end = 24.dp), verticalAlignment = Alignment.Bottom) { Raw(Say.months[m.monthValue - 1] + " " + m.year, Modifier.weight(1f).padding(start = 24.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant); Raw(km(l.sumOf { it.meters }), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleSmall) } }
                 items(l, key = { it.id }) { e ->
                     Row(Modifier.fillMaxWidth().clickable { edit = e }.padding(20.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Badge(if (e.business) Icons.Rounded.Work else Icons.Rounded.Person, if (e.business) c.primary else c.onSurfaceVariant, if (e.business) c.primaryContainer else c.surfaceContainerHighest); Spacer(Modifier.width(14.dp))
+                        Badge(if (e.auto) Icons.Rounded.QuestionMark else if (e.business) Icons.Rounded.Work else Icons.Rounded.Person, if (e.business) c.primary else c.onSurfaceVariant, if (e.business) c.primaryContainer else c.surfaceContainerHighest); Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Raw(tr("{0} to {1}", e.from, e.to), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Raw(listOf(date(day(e).toEpochDay()), if (!e.business) tr("Private") else e.reason.ifBlank { tr("No reason") }).joinToString("\u2002·\u2002"), style = MaterialTheme.typography.bodySmall, color = if (e.business && e.reason.isBlank()) c.tertiary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Raw(listOf(date(day(e).toEpochDay()), if (e.auto) tr("Noticed") else if (!e.business) tr("Private") else e.reason.ifBlank { tr("No reason") }).joinToString("\u2002·\u2002"), style = MaterialTheme.typography.bodySmall, color = if (e.business && e.reason.isBlank()) c.tertiary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Raw(km(e.meters), style = MaterialTheme.typography.titleSmall)
                     }
@@ -197,6 +217,7 @@ fun LogScreen(vm: AppViewModel) {
             }
         }
     }
+    val carSlips = vm.store.slips.all.value.filter { car != null && (it.vehicle ?: s.vehicles.first().id) == car.id }; val real = car?.let { Costs.actual(year, it, carSlips, sum.business, sum.total, today) }
     edit?.let { e ->
         var x by remember(e.id) { mutableStateOf(e) }; var t by remember(e.id) { mutableStateOf("%.1f".format(Locale.US, e.meters / 1000)) }
         ModalBottomSheet({ edit = null }, sheetState = rememberModalBottomSheetState(true), containerColor = c.surfaceContainer) {
@@ -209,7 +230,7 @@ fun LogScreen(vm: AppViewModel) {
                 Text("Driving between home and your usual workplace counts as private for SARS.", Modifier.padding(20.dp, 6.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 Row(Modifier.padding(20.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Cta("Delete", Modifier.weight(1f), soft = true) { vm.store.removeLog(e.id); edit = null }
-                    Cta("Save", Modifier.weight(1f)) { vm.store.putLog(x.copy(reason = x.reason.trim(), meters = dec(t)?.let { it * 1000 } ?: e.meters)); edit = null }
+                    Cta("Save", Modifier.weight(1f)) { vm.store.putLog(x.copy(auto = false, reason = x.reason.trim(), meters = dec(t)?.let { it * 1000 } ?: e.meters)); edit = null }
                 }
             }
         }
@@ -218,11 +239,11 @@ fun LogScreen(vm: AppViewModel) {
     if (why && car != null) AlertDialog({ why = false }, title = { Text("Estimate from the SARS table", style = MaterialTheme.typography.titleLarge) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             claim?.let { Raw(tr("{0} business km x R{1} = R{2}", "%,.1f".format(Locale.US, it.business), "%.2f".format(Locale.US, it.rate), "%,.0f".format(Locale.US, it.rand)), style = MaterialTheme.typography.titleMedium); Raw(tr("Counted over {0} of 365 days, from the vehicle's value, all kilometres on the odometer, and who pays for fuel and maintenance.", it.days)) }
-            Text("This is the cost of your business travel by the SARS table, not your refund. You can only set it off against a travel allowance, and never for more than the allowance. Ask your tax practitioner if you are unsure.")
+            Text("This is the cost of your business travel by the SARS table, not your refund. SARS also accepts actual costs, if you keep the slips. You can only set it off against a travel allowance, and never for more than the allowance. Ask your tax practitioner if you are unsure.")
         }
     }, confirmButton = { TextButton({ why = false }) { Text("Got it") } }, dismissButton = { TextButton({ why = false; vm.open(Screen.VehicleView(car.id)) }) { Text("Vehicle details") } })
     if (share && car != null) AlertDialog({ share = false }, title = { Text("Share the logbook", style = MaterialTheme.typography.titleLarge) }, text = { Text("Check it before you send it to SARS. Private trips are left out.") },
-        confirmButton = { TextButton({ share = false; Share.logbook(context, year, rows, car, payer, claim) }) { Raw("Excel") } }, dismissButton = { Row { TextButton({ share = false }) { Text("Cancel") }; TextButton({ share = false; Share.logbookPdf(context, year, rows, car, payer, claim) }) { Raw("PDF") } } })
+        confirmButton = { TextButton({ share = false; Share.logbook(context, year, rows, car, payer, claim, carSlips, real) }) { Raw("Excel") } }, dismissButton = { Row { TextButton({ share = false }) { Text("Cancel") }; TextButton({ share = false; Share.logbookPdf(context, year, rows, car, payer, claim, real) }) { Raw("PDF") } } })
 }
 
 @Composable
@@ -269,6 +290,7 @@ fun AboutScreen(vm: AppViewModel) {
             Line(Icons.Rounded.Search, "Address search by Photon", "Run by komoot", onClick = { link.openUri("https://photon.komoot.io") })
             Line(Icons.Rounded.Thunderstorm, "Weather by Open-Meteo", "Forecast data, CC BY 4.0", onClick = { link.openUri("https://open-meteo.com") })
             Line(Icons.Rounded.Warning, "Official weather warnings", "South African Weather Service", onClick = { link.openUri("https://www.weathersa.co.za") })
+            Line(Icons.Rounded.Speed, "Speed limits by Valhalla", "Map data of OpenStreetMap, on a server of FOSSGIS e.V.", onClick = { link.openUri("https://valhalla.openstreetmap.de") })
             Line(Icons.Rounded.Layers, "Map by OpenFreeMap and MapLibre", "© OpenMapTiles", onClick = { link.openUri("https://openfreemap.org") })
             Label("Good to know")
             Text("Follow road signs and the law first. Map data and weather forecasts can be wrong or out of date. Your routes stay on this phone; addresses and coordinates are sent to the services above to find places and plan routes.", Modifier.padding(horizontal = 20.dp), color = soft)

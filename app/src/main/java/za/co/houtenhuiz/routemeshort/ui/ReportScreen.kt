@@ -63,13 +63,14 @@ fun ReportScreen(vm: AppViewModel, at: Screen.ReportView) {
                 if (r.judged > 0) Line(Icons.Rounded.Schedule, "On time", tr("{0} of {1}. Within the arrival window, or at most 10 minutes after the plan.", r.onTime, r.judged))
                 r.out?.let { Line(Icons.Rounded.Timelapse, "Total time out", Fmt.duration(it)) }
                 if (r.moving > 0) { Line(Icons.Rounded.Speed, "Average while moving", kmh(r.movingAverage)); Line(Icons.Rounded.Traffic, "Standing still on the road", Fmt.duration(r.standing)) }
+                if (r.over >= 5) Line(Icons.Rounded.Warning, "Above a known speed limit", tr("{0}, counted from 5 km/h over", if (r.over < 60) "${r.over.toInt()} s" else Fmt.duration(r.over)))
                 car?.cost(r.meters)?.let { m -> Line(Icons.Rounded.LocalGasStation, "Fuel, estimated", "%.1f %s, R%.0f".format(Locale.US, car.used(r.meters), if (car.fuel == Fuel.ELECTRIC) "kWh" else "l", m)) }
                 r.slowest?.let { l -> Line(Icons.Rounded.HourglassBottom, "Longest delay at a stop", tr("{0}, {1} longer than planned", l.stop.name, Fmt.duration(l.visit!! - l.planVisit))) }
             }
             Label("Driver and vehicle")
             Group { WhoAndWhat(vm, t.mode, t.vehicle, t.driver, true, {}, { v -> vm.editTrip(t.id, false) { it.copy(vehicle = v) } }, { v -> vm.editTrip(t.id, false) { it.copy(driver = v) } }) }
             Label("Stop by stop")
-            r.legs.forEach { l ->
+            r.legs.forEachIndexed { i, l ->
                 Surface(Modifier.fillMaxWidth().padding(16.dp, 4.dp), MaterialTheme.shapes.large, c.surfaceContainer) {
                     Column(Modifier.padding(18.dp, 14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -83,6 +84,7 @@ fun ReportScreen(vm: AppViewModel, at: Screen.ReportView) {
                             if (l.drive != null) Raw(listOfNotNull(Fmt.km(l.meters ?: 0.0), tr("{0} on the road", Fmt.duration(l.drive)) + (l.planDrive?.let { " (" + tr("plan {0}", Fmt.duration(it)) + ")" } ?: "")).joinToString("\u2002·\u2002"), style = MaterialTheme.typography.bodyMedium)
                             if (l.average != null) Raw(tr("Average {0}, top {1}", kmh(l.average), kmh(l.run?.top)), style = MaterialTheme.typography.bodyMedium)
                             l.visit?.let { v -> Raw(tr("{0} at the stop", Fmt.duration(v)) + " (" + tr("plan {0}", Fmt.duration(l.planVisit)) + ")", style = MaterialTheme.typography.bodyMedium) }
+                            if (!l.end) TextButton({ vm.newInvoice(l, r.legs.take(i).lastOrNull { it.arrived != null }?.stop?.name ?: t.start?.name ?: tr("start"), at.day) }, contentPadding = PaddingValues(0.dp)) { Text("Make an invoice") }
                         }
                     }
                 }

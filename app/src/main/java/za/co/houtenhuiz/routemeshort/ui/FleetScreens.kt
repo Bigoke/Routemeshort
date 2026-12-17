@@ -93,6 +93,19 @@ fun VehicleScreen(vm: AppViewModel, id: String) {
                 Toggle(Icons.Rounded.Build, "I pay for all the maintenance", "Switch off if it has a maintenance plan", v.paysUpkeep) { x -> set { it.copy(paysUpkeep = x) } }
             }
 
+            Label("Care")
+            Group {
+                Line(Icons.Rounded.Speed, "Odometer now", vm.store.odometer(v)?.let { tr("About {0} km", "%,.0f".format(java.util.Locale.US, it).replace(',', ' ')) } ?: "Known after the first reading")
+                Day(Icons.Rounded.Badge, "Licence disc valid until", v.discUntil, { ask = "disc" }) { set { it.copy(discUntil = null) } }
+                Day(Icons.Rounded.Build, "Next service before", v.serviceBy, { ask = "service" }) { set { it.copy(serviceBy = null) } }
+                Line(Icons.Rounded.Checklist, "Vehicle checks", "Before a drive, with photos of damage", onClick = { vm.open(Screen.Checks(id)) })
+            }
+            Row { Box(Modifier.weight(1f)) { Edit("Next service at (km)", num(v.serviceKm), type = KeyboardType.Number) { x -> set { it.copy(serviceKm = dec(x) ?: 0.0) } } }; Box(Modifier.weight(1f)) { Edit("New tyres at (km)", num(v.tyresKm), type = KeyboardType.Number) { x -> set { it.copy(tyresKm = dec(x) ?: 0.0) } } } }
+            Text("You get a reminder 30 days, 7 days and 1 day before, or 1 000 km and 200 km before.", Modifier.padding(24.dp, 0.dp), style = MaterialTheme.typography.bodySmall, color = soft)
+
+            Label("What it can carry")
+            Row { Box(Modifier.weight(1f)) { Edit("Most weight (kg)", num(v.room.kg), type = KeyboardType.Number) { x -> set { it.copy(room = it.room.copy(kg = dec(x) ?: 0.0)) } } }; Box(Modifier.weight(1f)) { Edit("Most parcels", if (v.room.parcels > 0) "${v.room.parcels}" else "", type = KeyboardType.Number) { x -> set { it.copy(room = it.room.copy(parcels = x.toIntOrNull() ?: 0)) } } } }
+
             Label("Odometer")
             Group { for (y in listOf(year, year - 1)) { val o = v.odometer[y]; Line(Icons.Rounded.Speed, tr("Tax year {0}", y), tr("1 March: {0}, end of February: {1}", num(o?.open).ifBlank { tr("not filled in") }, num(o?.close).ifBlank { tr("not filled in") }), raw = true, onClick = { ask = "odo$y" }) } }
         }
@@ -100,6 +113,8 @@ fun VehicleScreen(vm: AppViewModel, id: String) {
     when {
         ask == "from" -> DateDialog(v.usedFrom ?: LocalDate.now().toEpochDay(), { ask = "" }) { d -> set { it.copy(usedFrom = d) } }
         ask == "until" -> DateDialog(v.usedUntil ?: LocalDate.now().toEpochDay(), { ask = "" }) { d -> set { it.copy(usedUntil = d) } }
+        ask == "disc" -> DateDialog(v.discUntil ?: LocalDate.now().toEpochDay(), { ask = "" }) { d -> set { it.copy(discUntil = d) } }
+        ask == "service" -> DateDialog(v.serviceBy ?: LocalDate.now().toEpochDay(), { ask = "" }) { d -> set { it.copy(serviceBy = d) } }
         ask.startsWith("odo") -> OdometerDialog(vm, v, ask.drop(3).toInt()) { ask = "" }
         ask == "delete" -> if (vm.store.log.value.any { s.carOf(it) == id }) AlertDialog({ ask = "" }, text = { Text("This vehicle has drives in its logbook, so it can't be deleted. Fill in the date it was last used instead, and it disappears from the lists.") }, confirmButton = { TextButton({ ask = "" }) { Text("Got it") } })
             else AskDialog("Delete this vehicle?", "Its details are removed.", "Delete", { ask = "" }) { vm.store.editSettings { x -> x.copy(vehicles = x.vehicles.filter { it.id != id }) } }

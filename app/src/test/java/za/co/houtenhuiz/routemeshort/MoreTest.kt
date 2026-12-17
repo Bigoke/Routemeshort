@@ -119,4 +119,83 @@ class MoreTest {
         java.io.File("/tmp/report-test.xlsx").runCatching { writeBytes(w) }
         assertEquals(listOf("Route", "T"), SheetReader.read(w)[1])
     }
+
+    @Test fun readsFuelAndRepairSlips() {
+        val a = SlipReader.read(listOf("ENGEN NELSON MANDELA", "Tel 051 444 1234", "VAT No 4123456789", "Date 17/12/2026 14:32", "Diesel 50ppm", "45.32 L @ R23.40/L", "TOTAL R 1 060.49", "VAT @ 15% 138.33", "CASH 1100.00", "CHANGE 39.51"))
+        assertEquals(1060.49, a.amount!!, 1e-6); assertEquals(45.32, a.litres!!, 1e-6); assertEquals(23.40, a.price!!, 1e-6); assertEquals(d("2026-12-17"), a.date); assertEquals("Engen Nelson Mandela", a.supplier); assertTrue(a.fuel)
+        val b = SlipReader.read(listOf("Shell Brandwag", "2026-12-03", "Pump 4  Unleaded 95", "Litres  38,210", "Price  22,95", "Amount  876,92", "Odo: 121 450"))
+        assertEquals(876.92, b.amount!!, 1e-6); assertEquals(38.21, b.litres!!, 1e-6); assertEquals(121450.0, b.odometer!!, 1e-6); assertEquals(d("2026-12-03"), b.date)
+        val c = SlipReader.read(listOf("TAX INVOICE", "Bloem Auto Service", "12 Nov 2026", "Labour 1,200.00", "Oil filter 245.50", "Subtotal 1,445.50", "VAT 216.83", "Total due 1,662.33"))
+        assertEquals(1662.33, c.amount!!, 1e-6); assertNull(c.litres); assertFalse(c.fuel); assertEquals("Bloem Auto Service", c.supplier); assertEquals(d("2026-11-12"), c.date)
+        // The label and its amount come back as separate columns
+        val r = SlipReader.rows(listOf(SlipReader.Word("TOTAL", 10, 100, 120), SlipReader.Word("DATE 01/12/26", 10, 60, 80), SlipReader.Word("R 512.00", 200, 102, 122)))
+        assertEquals(listOf("DATE 01/12/26", "TOTAL  R 512.00"), r); assertEquals(512.0, SlipReader.read(r).amount!!, 1e-6)
+        assertNull(SlipReader.read(emptyList()).amount)
+    }
+
+    @Test fun actualCostsAndConsumption() {
+        fun f(odo: Double, l: Double, full: Boolean = true) = Expense(date = d("2026-12-01").toEpochDay(), litres = l, odometer = odo, full = full, amount = l * 20)
+        val fills = listOf(f(1000.0, 60.0), f(1300.0, 20.0, false), f(1700.0, 43.0))
+        assertEquals(9.0, Costs.measured(fills)!!, 1e-9); assertNull(Costs.measured(fills.take(2)))
+        val v = Vehicle(value = 1_400_000.0)
+        val a = Costs.actual(2027, v, fills + Expense(date = d("2026-12-02").toEpochDay(), kind = Spend.TOLL, amount = 999.0) + Expense(date = d("2026-02-02").toEpochDay(), kind = Spend.REPAIR, amount = 999.0), 250.0, 1000.0, d("2027-04-01"))!!
+        assertEquals(2460.0, a.spent, 1e-6); assertEquals(800_000.0 / 7, a.wear, 1e-6); assertEquals((2460 + 800_000.0 / 7) / 4, a.rand, 1e-6)
+        assertEquals(0.0, Costs.actual(2027, v.copy(owner = Owner.LEASED), fills, 1.0, 2.0, d("2027-04-01"))!!.wear, 0.0); assertNull(Costs.actual(2027, v.copy(owner = Owner.COMPANY), fills, 1.0, 2.0, d("2027-04-01")))
+        val w = Logbook.workbook(2027, listOf(Drive(d("2026-12-17"), "A", "B", 12.0, true, "x")), v.copy(odometer = mapOf(2027 to Odometer(1.0, 1001.0))), null, null, fills + Expense(date = d("2026-12-20").toEpochDay(), kind = Spend.REPAIR, amount = 500.0, supplier = "Auto"), a)
+        java.io.File("/tmp/costs-test.xlsx").runCatching { writeBytes(w) }
+    }
+
+    @Test fun remindersComeOnceOnTime() {
+        val t = d("2026-12-17").toEpochDay()
+        val v = Vehicle("v", make = "VW", discUntil = t + 20, serviceKm = 30_000.0, serviceBy = t + 100, tyresKm = 60_000.0); val w = Vehicle("w", make = "Old", discUntil = t - 5, usedUntil = t - 1)
+        assertEquals(29_500.0, Care.odometer(listOf(Care.Reading(t - 9, 29_300.0), Care.Reading(t - 30, 28_000.0))) { if (it == t - 9) 200.0 else 999.0 }!!, 1e-6)
+        val l = Care.due(listOf(v, w), listOf(Driver("a", "Anna", licenceUntil = t + 45), Driver("b", "Piet", licenceUntil = t + 90)), t) { 29_500.0 }
+        assertEquals(setOf(DueKind.DISC, DueKind.SERVICE, DueKind.LICENCE), l.map { it.kind }.toSet()); assertEquals(500.0, l.first { it.kind == DueKind.SERVICE }.kmLeft!!, 1e-6); assertNull(l.first { it.kind == DueKind.SERVICE }.date)
+        fun key(days: Long) = Care.due(listOf(v.copy(discUntil = t + days, serviceKm = 0.0)), emptyList(), t) { null }.single().key.substringAfterLast(':')
+        assertEquals(listOf("d30", "d30", "d7", "d7", "d1", "d0", "d0"), listOf(29L, 8L, 7L, 2L, 1L, 0L, -9L).map { key(it) })
+    }
+
+    @Test fun invoiceAddsUp() {
+        val i = Invoice(number = 7, date = 1, due = 31, client = "Acme", vat = true, lines = listOf(InvoiceLine("Travel", 45.9, "km", 4.95), InvoiceLine("Time", 1.25, "h", 650.0)))
+        assertEquals("INV-0007", i.code); assertEquals(227.21 + 812.5, i.net, 1e-9); assertEquals(155.96, i.tax, 1e-9); assertEquals(1195.67, i.total, 1e-9); assertEquals(0.0, i.copy(vat = false).tax, 0.0)
+        val b = Business("Me", "Street 1", "4"); assertTrue(i.missing(b).isEmpty()); assertEquals(1, i.copy(lines = listOf(InvoiceLine("x", 1.0, "", 9000.0))).missing(b).size)
+    }
+
+    @Test fun monthPerVehicleAndDriver() {
+        val z = java.time.ZoneId.of("UTC"); fun ms(s: String) = d(s).atStartOfDay(z).toInstant().toEpochMilli()
+        fun day(x: Long) = java.time.Instant.ofEpochMilli(x).atZone(z).toLocalDate()
+        val m = listOf(Moved("a", "x", ms("2026-12-01"), ms("2026-12-01") + 3600_000, 60_000.0, true), Moved("b", "x", ms("2026-12-02"), ms("2026-12-02") + 1800_000, 20_000.0, false), Moved("a", "x", ms("2026-11-30"), ms("2026-11-30") + 1, 9.0, true))
+        val s = listOf(Expense(vehicle = "a", date = d("2026-12-05").toEpochDay(), amount = 900.0, litres = 40.0), Expense(vehicle = "a", date = d("2026-12-05").toEpochDay(), kind = Spend.TOLL, amount = 60.0))
+        val v = Monthly.build(java.time.YearMonth.of(2026, 12), false, m, s, emptyList(), ::day); assertEquals(listOf("a", "b"), v.map { it.id }); assertEquals(960.0, v[0].spent, 0.0); assertEquals(900.0, v[0].fuel, 0.0); assertEquals(60.0, v[0].average!!, 1e-6); assertEquals(0.0, v[1].business, 0.0)
+        val x = Monthly.build(java.time.YearMonth.of(2026, 12), true, m, s, emptyList(), ::day).single(); assertEquals(80_000.0, x.meters, 0.0); assertEquals(2, x.drives)
+        java.io.File("/tmp/month-test.xlsx").runCatching { writeBytes(Monthly.workbook("December 2026", v.map { "Car" to it }, listOf("Anna" to x))) }
+    }
+
+    /** Two groups of stops on opposite sides of the start must go to different vehicles. */
+    @Test fun splitsFairlyWithinTheLoad() {
+        val xs = doubleArrayOf(0.0, 100.0, 110.0, 120.0, -100.0, -110.0, -120.0)
+        val sec = Array(7) { a -> FloatArray(7) { b -> Math.abs(xs[a] - xs[b]).toFloat() } }; val order = listOf(1, 2, 3, 6, 5, 4)
+        val r = Splitter.split(order, sec, 0, { 10.0 }, { 100.0 }, { 1 }, listOf(Room(), Room()))!!
+        assertEquals(setOf(setOf(1, 2, 3), setOf(4, 5, 6)), r.map { it.toSet() }.toSet())
+        // One small bakkie and one big one: the small one gets two stops at most
+        val s = Splitter.split(order, sec, 0, { 10.0 }, { 100.0 }, { 1 }, listOf(Room(kg = 200.0), Room(parcels = 5)))!!
+        assertTrue(s[0].size <= 2); assertEquals(6, s.sumOf { it.size }); assertEquals(order, (if (s[0].firstOrNull() == 1) s[0] + s[1] else s[1] + s[0]))
+        assertNull(Splitter.split(order, sec, 0, { 10.0 }, { 100.0 }, { 1 }, listOf(Room(kg = 200.0), Room(kg = 300.0))))
+        val big = (1..300).toList(); val m = Array(302) { FloatArray(302) { 60f } }; val t0 = System.currentTimeMillis()
+        val b = Splitter.split(big, m, 301, { 300.0 }, { 1.0 }, { 0 }, List(6) { Room() })!!; assertTrue(b.all { it.size == 50 }); println("split 300 in ${System.currentTimeMillis() - t0} ms")
+    }
+
+    @Test fun speedLimitsSitInTheRightPlace() {
+        val l = Limits.along(listOf(500.0 to 60, 490.0 to 60, 1000.0 to null, 2010.0 to 120, 10.0 to 255), 4000.0)
+        assertEquals(listOf(60, 120), l.map { it.kmh }); assertEquals(60, Limits.at(l, 900.0)); assertNull(Limits.at(l, 1500.0)); assertEquals(120, Limits.at(l, 2500.0))
+        assertTrue(Limits.along(listOf(500.0 to 60), 4000.0).isEmpty())
+        val m = RunMeter(false); for (i in 0..10) m.add(p, 20.0, 5.0, i * 1000L, 60); assertEquals(10.0, m.over, 1e-6); for (i in 11..15) m.add(p, 17.5, 5.0, i * 1000L, 60); assertEquals(10.0, m.over, 1e-6)
+    }
+
+    @Test fun noticedDriveEndsByItself() {
+        val s = TripSense(0); var t = 0L; var lat = -29.0
+        fun go(v: Double, sec: Int) = repeat(sec / 6) { t += 6000; lat += v * 6 / 111195; s.add(LatLng(lat, 26.0), 10.0, t) }
+        go(15.0, 600); assertFalse(s.over(t)); go(0.0, 240); assertFalse(s.over(t)); go(15.0, 300); val end = t; s.exit(t); go(1.0, 60); assertFalse(s.over(t + 60_000)); assertTrue(s.over(t + 125_000)); assertTrue(s.real); assertEquals(13_450.0, s.meters, 150.0); assertEquals(end.toDouble(), s.moved.toDouble(), 61_000.0)
+        val w = TripSense(0); w.add(p, 10.0, 1); w.add(LatLng(p.lat + .001, p.lng), 10.0, 60_000); assertFalse(w.real)
+    }
 }
