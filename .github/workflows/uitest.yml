@@ -58,4 +58,4 @@ jobs:
           cd out || exit 0
           git init -q && git checkout -q -b map-${{ matrix.id }} && git add -A
           git -c user.name="Houtenhuiz Development Studio" -c user.email="info@houtenhuiz.co.za" commit -qm "Emulator pictures"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screens
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" map-${{ matrix.id }}
