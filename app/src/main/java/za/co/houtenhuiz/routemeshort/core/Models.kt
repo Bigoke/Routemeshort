@@ -43,13 +43,15 @@ data class Stop(
     val signature: String? = null,
     val signedBy: String = "",
     val arrivedPos: LatLng? = null,
+    val plan: Planned? = null,
+    val run: Run? = null,
 ) {
     val closed get() = departedAt != null || skipped
     val active get() = !leftOut && !skipped
     /** A clean copy for a new trip: the plan stays, everything that happened is removed. */
     fun fresh() = copy(
         id = newId(), arrivedAt = null, departedAt = null, skipped = false, leftOut = false, drivenMeters = 0.0,
-        proof = emptyList(), signature = null, signedBy = "", arrivedPos = null, parcels = emptyList(), ticks = ticks.map { it.copy(done = false) },
+        proof = emptyList(), signature = null, signedBy = "", arrivedPos = null, plan = null, run = null, parcels = emptyList(), ticks = ticks.map { it.copy(done = false) },
     )
 }
 
@@ -86,6 +88,11 @@ data class Trip(
     val repeat: Repeat? = null,
     /** Trips made by the same repeating route share this. */
     val series: String? = null,
+    /** null = the usual vehicle and driver; filled in when the drive starts. */
+    val vehicle: String? = null,
+    val driver: String? = null,
+    /** The drive to the end point, per day, recorded like a stop. */
+    val ends: Map<Long, Stop> = emptyMap(),
 ) {
     fun dayOf(s: Stop) = s.date ?: date
     fun days(): List<Long> = stops.map { dayOf(it) }.distinct().sorted().ifEmpty { listOf(date) }
@@ -96,6 +103,15 @@ data class Trip(
         EndMode.PLACE -> end?.pos
     }
 }
+
+/** The end point as a stop, when the route has one that isn't simply the last stop. */
+fun Trip.endStop(day: Long): Stop? = ends[day] ?: endPos()?.let { p ->
+    val e = if (endMode == EndMode.RETURN) start else end
+    Stop(id = END, name = e?.name.orEmpty(), address = e?.address.orEmpty(), pos = p, visitMin = 0)
+}
+fun Trip.target(id: String, day: Long): Stop? = if (id == END) endStop(day) else stops.firstOrNull { it.id == id }
+/** All stops are done, but the drive to the end point isn't. */
+fun Trip.headingBack(day: Long) = endPos() != null && ends[day]?.arrivedAt == null && stopsOn(day).let { l -> l.any { it.departedAt != null } && l.none { !it.closed && !it.leftOut } }
 
 const val START = "start"
 const val END = "end"

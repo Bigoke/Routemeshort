@@ -74,7 +74,9 @@ class WalkThroughTest {
             vm.editTrip(id) { it.copy(start = Place(name = "Office", pos = home), endMode = EndMode.RETURN, departMin = 480, date = LocalDate.now().toEpochDay()) }
             val s = vm.store.trip(id)!!.stops.first { it.name == "Preller Square" }
             vm.saveStop(id, s.copy(from = 540, to = 600, contact = "Reception", phone = "051 000 0000", email = "reception@example.com", ticks = listOf(Tick("Collect signed form"), Tick("Read the meter")), parcels = listOf(Parcel("6001234567890"), Parcel("6009876543210")), note = "Use the back gate", remind = true, custom = listOf(CustomField("Order number", "1042"))))
-            vm.store.editSettings { it.copy(litres = 8.5, price = 23.4, vehicle = "Chevrolet Trailblazer", reg = "ABC 123 FS", odometer = mapOf(2027 to Odometer(120000.0, 121000.0))) }
+            vm.store.editSettings { it.copy(
+                vehicles = listOf(Vehicle("car", make = "Chevrolet", model = "Trailblazer", year = "2017", reg = "ABC 123 FS", fuel = Fuel.DIESEL, litres = 8.5, price = 23.4, value = 420000.0, odometer = mapOf(2027 to Odometer(120000.0, 121000.0))), Vehicle("van", name = "Delivery bakkie", make = "Isuzu", model = "D-Max", reg = "XYZ 456 FS")),
+                drivers = listOf(Driver("anna", "Anna Botha", "E12", "082 000 0000"), Driver("piet", "Piet Nel"))) }
             vm.store.addVisit(Visit(name = "Preller Square", pos = LatLng(-29.1391, 26.1930), arrived = 1764500000000, left = 1764501300000, trip = "Old")); vm.store.addVisit(Visit(name = "Preller Square", pos = LatLng(-29.1391, 26.1930), arrived = 1765500000000, left = 1765501200000, trip = "Old"))
             vm.back()
         }
@@ -155,14 +157,41 @@ class WalkThroughTest {
         until { NavSession.state.value?.stopId == where }; println("RESUMED ok")
         rule.runOnUiThread { NavSession.stop() }
         shot("underway", 2500)
-        rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("log")
-        val lb = Share.buildLogbook(ins.targetContext, 2027, listOf(Drive(LocalDate.now(), "Office", "Free State Stadium", 2.7, true, "Thursday clients")), Odometer(120000.0, 121000.0), "Chevrolet Trailblazer", "ABC 123 FS"); toShell(lb.readBytes(), "logbook.pdf")
+        // Finish the other stops by hand, then drive back to the office and read the report
+        rule.runOnUiThread {
+            vm.store.editTrip(id) { t -> var at = System.currentTimeMillis(); t.copy(stops = t.stops.mapIndexed { i, s -> if (s.closed) s else if (i == 4) s.copy(skipped = true) else { val a = at + 600_000; at = a + (s.visitMin + i * 3) * 60_000L; s.copy(arrivedAt = a, departedAt = at, run = Run(600.0, 480.0, 60.0 + i * 8), drivenMeters = 5200.0 + i * 900) } }) }
+            NavSession.start(ins.targetContext, id, trip.date)
+        }
+        until { at(away, 5f); Thread.sleep(700); NavSession.state.value?.progress != null }
+        assertTrue(NavSession.state.value!!.home); shot("way-back", 500)
+        val home2 = NavSession.state.value!!.leg!!.points; var prev = home2.first()
+        for (p in home2.drop(1)) { val k = (Geo.distance(prev, p) / 35).toInt() + 1; for (q in 1..k) { at(LatLng(prev.lat + (p.lat - prev.lat) * q / k, prev.lng + (p.lng - prev.lng) * q / k), 15f); Thread.sleep(700); if (NavSession.state.value?.arrived == true) break }; prev = p }
+        until { NavSession.state.value?.arrived == true }; shot("back")
+        rule.onNodeWithText("See the report").performClick(); until { seen("Travel report") }; shot("report", 2000)
+        rule.onNodeWithText("Longest delay at a stop").performScrollTo(); shot("report-2"); rule.onNodeWithText("Back at Office").performScrollTo(); shot("report-3")
+        val done = vm.store.trip(id)!!; val rep = Reports.build(done, trip.date, NavSession.dayStart(trip.date))
+        println("REPORT km=${rep.meters} plan=${rep.planMeters} drive=${rep.drive} plan=${rep.planDrive} avg=${rep.average} top=${rep.top} standing=${rep.standing} first=${rep.legs[0].run} ${rep.legs[0].plan()} back=${rep.legs.last().run} ${rep.legs.last().plan()}")
+        assertEquals("Office", vm.store.log.value.last().to); assertEquals("car", vm.store.log.value.last().vehicle); assertEquals("anna", done.driver); assertEquals(13.0 * 3.6, rep.legs[0].run!!.top, 1.0)
+        assertNull(vm.store.driving)
+        toShell(Share.buildReport(ins.targetContext, done, trip.date, rep, vm.store.settings.value.car(done), vm.store.settings.value.driver(done)).readBytes(), "report.pdf")
+        // Copy the route without two of its stops
+        rule.runOnUiThread { vm.back() }; shot("finished")
+        rule.onNodeWithContentDescription("More").performClick(); rule.onNodeWithText("Copy route").performClick(); until { seen("Stops to take along") }
+        rule.onAllNodesWithText("Northridge Mall").onLast().performScrollTo().performClick(); shot("copy")
+        rule.onNodeWithText("Copy and edit").performClick(); until { vm.store.trips.value.size == 2 }; shot("copied", 4000)
+        val copy = vm.store.trips.value.last(); assertEquals(6, copy.stops.size); assertTrue(copy.stops.none { it.closed || it.plan != null }); assertTrue(copy.startedAt.isEmpty() && copy.ends.isEmpty())
+        rule.runOnUiThread { vm.tab(Screen.Home); vm.store.removeTrip(copy.id); vm.tab(Screen.SettingsView); vm.open(Screen.Vehicles) }; shot("vehicles")
+        rule.runOnUiThread { vm.open(Screen.VehicleView("car")) }; shot("vehicle"); rule.onNodeWithText("Tax year 2026").performScrollTo(); shot("vehicle-2")
+        rule.runOnUiThread { vm.back(); vm.back(); vm.open(Screen.DriverView("anna")) }; shot("driver")
+        rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("log"); rule.onNodeWithText("Estimate from the SARS table").performClick(); shot("claim"); rule.onNodeWithText("Got it").performClick()
+        val set = vm.store.settings.value; val dr = List(3) { Drive(LocalDate.now(), "Office", "Free State Stadium", 2.7, true, "Thursday clients", "Anna Botha") }
+        toShell(Share.buildLogbook(ins.targetContext, 2027, dr, set.vehicles[0], set.drivers[0], CostScale.claim(2027, set.vehicles[0], 8.1, 1000.0, LocalDate.now())).readBytes(), "logbook.pdf")
         // Afrikaans, and a list of anything that was not translated
         rule.runOnUiThread { vm.store.editSettings { it.copy(lang = za.co.houtenhuiz.routemeshort.data.AppLang.AFRIKAANS, theme = ThemeMode.LIGHT) }; vm.tab(Screen.Home) }; shot("af-home", 3000)
         rule.runOnUiThread { vm.open(Screen.TripView(id)) }; shot("af-route", 7000)
         rule.runOnUiThread { vm.open(Screen.StopView(id, vm.store.trip(id)!!.stops.first { it.name == "Preller Square" }.id)) }; shot("af-stop")
         rule.runOnUiThread { vm.tab(Screen.SettingsView) }; shot("af-settings")
-        rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("af-log"); rule.runOnUiThread { vm.open(Screen.Add(id, Purpose.STOP)) }; shot("af-add")
+        rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("af-log"); rule.runOnUiThread { vm.open(Screen.ReportView(id, trip.date)) }; shot("af-report"); rule.runOnUiThread { vm.back(); vm.open(Screen.VehicleView("car")) }; shot("af-vehicle"); rule.runOnUiThread { vm.back() }; rule.runOnUiThread { vm.open(Screen.Add(id, Purpose.STOP)) }; shot("af-add")
         println("UNTRANSLATED " + za.co.houtenhuiz.routemeshort.ui.Lang.missed.joinToString(" | "))
         rule.runOnUiThread { vm.tab(Screen.Home); rule.activity.onBackPressedDispatcher.onBackPressed() }; shot("af-exit")
         rule.onNodeWithText("Kanselleer").performClick()
@@ -171,6 +200,8 @@ class WalkThroughTest {
         assertEquals(7, vm.store.trip(id)!!.stops.size)
         Tasks.await(fused.setMockMode(false))
     }
+
+    private fun ReportLeg.plan() = "plan(${planMeters?.toInt()} m, ${planDrive?.toInt()} s) real(${meters?.toInt()} m, ${drive?.toInt()} s)"
 
     private fun toShell(bytes: ByteArray, name: String) {
         val (_, input) = ins.uiAutomation.executeShellCommandRw("dd of=/data/local/tmp/shots/$name").let { it[0] to it[1] }

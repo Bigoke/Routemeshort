@@ -73,7 +73,7 @@ class CarScreen(c: CarContext) : Screen(c) {
     internal fun build(st: NavState?): Template {
         Lang.use(store.settings.value.lang)
         if (st == null) return routes()
-        val stop = store.trip(st.tripId)?.stops?.firstOrNull { it.id == st.stopId }
+        val stop = store.trip(st.tripId)?.target(st.stopId, st.day)
         val strip = ActionStrip.Builder().addAction(button(if (st.arrived) "Done" else "I'm here") { if (st.arrived) NavSession.done() else NavSession.arrive() }).addAction(button("End") { NavSession.stop() }).build()
         val b = NavigationTemplate.Builder().setActionStrip(strip).setBackgroundColor(CarColor.GREEN)
         val p = st.progress

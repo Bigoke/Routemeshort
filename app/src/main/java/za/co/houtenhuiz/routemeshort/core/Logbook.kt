@@ -3,7 +3,7 @@ package za.co.houtenhuiz.routemeshort.core
 import java.time.LocalDate
 
 /** One drive, as SARS wants it: date, where from and to, kilometres and the reason. */
-data class Drive(val date: LocalDate, val from: String, val to: String, val km: Double, val business: Boolean, val reason: String)
+data class Drive(val date: LocalDate, val from: String, val to: String, val km: Double, val business: Boolean, val reason: String, val driver: String = "")
 
 /** Opening and closing odometer readings of a tax year. */
 data class Odometer(val open: Double? = null, val close: Double? = null)
@@ -22,23 +22,28 @@ object Logbook {
         return Summary(b, p, total, total?.let { b / it }, drives.count { it.business && it.reason.isBlank() }, total != null && b + p > total + 1)
     }
 
-    fun workbook(year: Int, drives: List<Drive>, o: Odometer, vehicle: String, reg: String): ByteArray {
-        val s = summary(drives, o); val b = SheetWriter::Bold
-        val rows = drives.filter { it.business }.sortedBy { it.date }
+    /** One logbook per vehicle, as SARS asks. [taxpayer] is whoever claims. */
+    fun workbook(year: Int, drives: List<Drive>, v: Vehicle, taxpayer: Driver?, claim: CostScale.Claim? = null): ByteArray {
+        val o = v.odometer[year] ?: Odometer(); val s = summary(drives, o); val b = SheetWriter::Bold
+        val rows = drives.filter { it.business }.sortedBy { it.date }; val many = rows.map { it.driver }.distinct().size > 1
         val end = rows.size + 1
-        val bookRows = listOf(listOf(b("Date"), b("Opening kilometres"), b("Closing kilometres"), b("Total kms"), b("Business kms"), b("From"), b("To"), b("Reason"), b("Fuel and oil (R)"), b("Repairs and maintenance (R)"))) +
-            rows.map { listOf(it.date, null, null, Math.round(it.km * 10) / 10.0, Math.round(it.km * 10) / 10.0, it.from, it.to, it.reason) } +
+        val bookRows = listOf(listOf("Date", "Opening kilometres", "Closing kilometres", "Total kms", "Business kms", "From", "To", "Reason", "Fuel and oil (R)", "Repairs and maintenance (R)").map { b(it) } + if (many) listOf(b("Driver")) else emptyList()) +
+            rows.map { listOf(it.date, null, null, Math.round(it.km * 10) / 10.0, Math.round(it.km * 10) / 10.0, it.from, it.to, it.reason) + if (many) listOf(null, null, it.driver) else emptyList() } +
             listOf(listOf(b("Total"), null, null, SheetWriter.Formula(if (rows.isEmpty()) "0" else "SUM(D2:D$end)", s.business), SheetWriter.Formula(if (rows.isEmpty()) "0" else "SUM(E2:E$end)", s.business)))
-        val totalKm = s.total
-        val sum = listOf(
-            listOf(b("Travel logbook, tax year $year")), listOf("Period", "${dmy(first(year))} to ${dmy(last(year))}"), listOf("Vehicle", vehicle), listOf("Registration", reg), emptyList(),
-            listOf("Opening odometer, 1 March", o.open), listOf("Closing odometer, end of February", o.close),
-            listOf("Total kilometres for the year", if (totalKm == null) null else SheetWriter.Formula("B7-B6", totalKm)),
-            listOf("Business kilometres", SheetWriter.Formula("Logbook!E${end + 1}", s.business)),
-            listOf("Private kilometres", if (totalKm == null) null else SheetWriter.Formula("B8-B9", totalKm - s.business)), emptyList(),
-            listOf("Made with Route Me Short by Houtenhuiz Development Studio. Check it before you submit it to SARS."),
-        )
-        return SheetWriter().sheet("Summary", listOf(36, 26), sum).sheet("Logbook", listOf(12, 12, 12, 11, 11, 30, 30, 30, 13, 16), bookRows).bytes()
+        val totalKm = s.total; val sum = ArrayList<List<Any?>>()
+        fun add(vararg x: Any?): Int { sum += x.toList(); return sum.size }
+        add(b("Travel logbook, tax year $year")); add("Period", "${dmy(first(year))} to ${dmy(last(year))}")
+        add("Taxpayer", taxpayer?.name); add("Income tax reference", taxpayer?.taxRef); add()
+        add(b("Vehicle")); add("Make", v.make); add("Model", v.model); add("Year", v.year); add("Registration", v.reg); add("VIN", v.vin); add("Fuel", v.fuel.label); add("Ownership", v.owner.label)
+        add("Cost or cash value including VAT (R)", v.value.takeIf { it > 0 }); add("Used for business from", v.usedFrom?.let { LocalDate.ofEpochDay(it) }); add("Used for business until", v.usedUntil?.let { LocalDate.ofEpochDay(it) })
+        add("Pays for all fuel", if (v.paysFuel) "Yes" else "No"); add("Pays for all maintenance", if (v.paysUpkeep) "Yes" else "No"); add()
+        add(b("Kilometres")); val a = add("Opening odometer, 1 March", o.open); val z = add("Closing odometer, end of February", o.close)
+        val t = add("Total kilometres for the year", if (totalKm == null) null else SheetWriter.Formula("B$z-B$a", totalKm))
+        val k = add("Business kilometres", SheetWriter.Formula("Logbook!E${end + 1}", s.business))
+        add("Private kilometres", if (totalKm == null) null else SheetWriter.Formula("B$t-B$k", totalKm - s.business)); add()
+        if (claim != null) { add(b("Estimate from the SARS cost table")); add("Days counted", claim.days.toDouble()); add("Rate per kilometre (R)", Math.round(claim.rate * 100) / 100.0); add("Estimated cost of business travel (R)", Math.round(claim.rand * 100) / 100.0); add("An estimate only. SARS works out the final amount, and it can't be more than the travel allowance you received."); add() }
+        add("Made with Route Me Short by Houtenhuiz Development Studio. Check it before you submit it to SARS.")
+        return SheetWriter().sheet("Summary", listOf(38, 26), sum).sheet("Logbook", listOf(12, 12, 12, 11, 11, 30, 30, 30, 13, 16) + if (many) listOf(22) else emptyList(), bookRows).bytes()
     }
 
     private fun dmy(d: LocalDate) = "%02d/%02d/%d".format(d.dayOfMonth, d.monthValue, d.year)

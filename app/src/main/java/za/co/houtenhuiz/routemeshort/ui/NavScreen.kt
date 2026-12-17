@@ -58,7 +58,7 @@ private fun clock(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefau
 fun NavScreen(vm: AppViewModel, st: NavState, onLeave: () -> Unit) {
     val trips by vm.store.trips.collectAsStateWithLifecycle()
     val settings by vm.store.settings.collectAsStateWithLifecycle()
-    val stop = trips.firstOrNull { it.id == st.tripId }?.stops?.firstOrNull { it.id == st.stopId }
+    val stop = trips.firstOrNull { it.id == st.tripId }?.target(st.stopId, st.day)
     var panel by remember(st.stopId) { mutableStateOf(false) }
     val view = LocalView.current
     val dark = LocalDark.current
@@ -74,6 +74,7 @@ fun NavScreen(vm: AppViewModel, st: NavState, onLeave: () -> Unit) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 if (stop != null) when {
+                    st.arrived && st.home -> Back(vm, st, stop)
                     st.arrived -> Arrived(vm, st, stop, onLeave)
                     panel -> Panel(vm, st, stop, { panel = false }, onLeave)
                     else -> Drive(st, settings.showStreet) { panel = true }
@@ -110,7 +111,7 @@ private fun Drive(st: NavState, street: Boolean, onOpen: () -> Unit) {
         else Column(Modifier.fillMaxSize().padding(bottom = 60.dp, top = 26.dp), Arrangement.Center, Alignment.CenterHorizontally) { pic(); Spacer(Modifier.height(16.dp)); figure() }
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             (st.late ?: st.weather)?.let { Raw(it, color = Amber, fontSize = 18.sp, lineHeight = 24.sp, textAlign = TextAlign.Center, maxLines = 2) }
-            Raw(st.arriveAt?.let { tr("Arrive {0}", clock(it)) } ?: tr("Stop {0} of {1}", st.number, st.count), color = Soft, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 36.sp)
+            Raw(st.arriveAt?.let { tr("Arrive {0}", clock(it)) } ?: if (st.home) tr("The way back") else tr("Stop {0} of {1}", st.number, st.count), color = Soft, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 36.sp)
         }
     }
 }
@@ -122,17 +123,17 @@ private fun Panel(vm: AppViewModel, st: NavState, stop: Stop, onClose: () -> Uni
     val context = LocalContext.current; val settings by vm.store.settings.collectAsStateWithLifecycle(); val c = MaterialTheme.colorScheme
     var skip by remember { mutableStateOf(false) }; var end by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(c.surfaceContainer).navigationBarsPadding()) {
-        MapPane(Modifier.fillMaxWidth().weight(1f), listOf(Marker(stop.id, "${st.number}", stop.pos, AColor.rgb(92, 201, 160), AColor.rgb(0, 48, 31))), st.leg?.points ?: emptyList(), st.pos, fit = st.leg ?: st.stopId, padding = 70)
+        MapPane(Modifier.fillMaxWidth().weight(1f), listOf(Marker(stop.id, if (st.home) "E" else "${st.number}", stop.pos, AColor.rgb(92, 201, 160), AColor.rgb(0, 48, 31))), st.leg?.points ?: emptyList(), st.pos, fit = st.leg ?: st.stopId, padding = 70)
         Column(Modifier.padding(22.dp, 16.dp, 22.dp, 8.dp)) {
             Raw(stop.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Raw(listOfNotNull(tr("Stop {0} of {1}", st.number, st.count), st.progress?.let { Fmt.km(it.remaining) }, st.arriveAt?.let { tr("arrive {0}", clock(it)) }).joinToString("\u2002·\u2002"), color = c.onSurfaceVariant)
+            Raw(listOfNotNull(if (st.home) tr("The way back") else tr("Stop {0} of {1}", st.number, st.count), st.progress?.let { Fmt.km(it.remaining) }, st.arriveAt?.let { tr("arrive {0}", clock(it)) }).joinToString("\u2002·\u2002"), color = c.onSurfaceVariant)
         }
         st.weather?.let { Notice(it, true, Modifier.padding(16.dp, 4.dp)) }
         Choice(prompts, settings.prompt(st.walking)) { v -> vm.store.editSettings { if (st.walking) it.copy(walkPrompt = v) else it.copy(drivePrompt = v) } }
         Cta("Back to the arrow", Modifier.fillMaxWidth().padding(18.dp, 8.dp), Icons.Rounded.Navigation) { onClose() }
         Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Cta("I'm here", Modifier.weight(1f), soft = true) { NavSession.arrive() }
-            Cta("Skip stop", Modifier.weight(1f), soft = true) { skip = true }
+            Cta(if (st.home) "Finish here" else "Skip stop", Modifier.weight(1f), soft = true) { if (st.home) { NavSession.stop(); vm.showReport(st.tripId, st.day) } else skip = true }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp, 6.dp)) {
             TextButton({ onLeave(); vm.tab(Screen.Home); vm.open(Screen.NearbyView(Kind.FUEL)) }) { Text("Nearby") }
@@ -143,6 +144,14 @@ private fun Panel(vm: AppViewModel, st: NavState, stop: Stop, onClose: () -> Uni
     }
     if (skip) AskDialog(tr("Skip {0}?", stop.name), "You go straight to the next stop. You can put it back later.", "Skip", { skip = false }) { NavSession.skip() }
     if (end) AskDialog("End navigation?", "Your progress is kept, so you can continue later.", "End", { end = false }) { NavSession.stop() }
+}
+
+/** At the end point after the last stop: nothing to fill in, only the day to close. */
+@Composable
+private fun Back(vm: AppViewModel, st: NavState, s: Stop) = Column(Modifier.fillMaxSize().safeDrawingPadding().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Spacer(Modifier.weight(1f)); TurnArrow(Turn.ARRIVE, 0, Color.White, Modifier.size(170.dp)); Spacer(Modifier.height(30.dp))
+    Text("The route is finished", color = Soft, fontSize = 19.sp); Raw(s.name, style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center); Spacer(Modifier.weight(1f))
+    Button({ NavSession.done(); vm.showReport(st.tripId, st.day) }, Modifier.fillMaxWidth().height(68.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), colors = ButtonDefaults.buttonColors(Color.White, Color.Black)) { Text("See the report", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -178,8 +187,9 @@ private fun Arrived(vm: AppViewModel, st: NavState, s: Stop, onLeave: () -> Unit
             s.photo?.let { StopPhoto(vm, it, Modifier.fillMaxWidth().padding(16.dp).height(200.dp).clip(MaterialTheme.shapes.large)) }
             Raw(tr("Planned visit: {0}", Fmt.duration(s.visitMin * 60.0)), Modifier.padding(24.dp, 14.dp), color = Soft, fontSize = 16.sp)
         }
-        Button({ NavSession.done(); if (NavSession.state.value == null) vm.message = "That was the last stop. Your drives are in the logbook." }, Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(68.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), colors = ButtonDefaults.buttonColors(Color.White, Color.Black)) {
-            Text(if (st.number < st.count) "Done, next stop" else "Done", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        val last = vm.store.trip(st.tripId)?.let { t -> t.endPos() == null && t.stopsOn(st.day).none { it.id != s.id && !it.closed && !it.leftOut } } == true
+        Button({ NavSession.done(); if (NavSession.state.value == null) vm.showReport(st.tripId, st.day) }, Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(68.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), colors = ButtonDefaults.buttonColors(Color.White, Color.Black)) {
+            Text(if (last) "Done, see the report" else if (st.number < st.count) "Done, next stop" else "Done, drive back", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
         TextButton(onLeave, Modifier.align(Alignment.CenterHorizontally)) { Text("All stops", color = Soft) }
     }

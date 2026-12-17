@@ -37,6 +37,11 @@ sealed interface Screen {
     data object LogView : Screen
     data object PlacesView : Screen
     data object About : Screen
+    data object Vehicles : Screen
+    data object Drivers : Screen
+    data class VehicleView(val id: String) : Screen
+    data class DriverView(val id: String) : Screen
+    data class ReportView(val tripId: String, val day: Long) : Screen
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -61,7 +66,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = stack.removeAt(stack.size - 1)
         // A route nobody added anything to isn't worth keeping
         if (s is Screen.TripView && store.trip(s.id)?.stops?.isEmpty() == true) store.removeTrip(s.id)
+        if (s is Screen.VehicleView && store.settings.value.vehicles.any { it.id == s.id && it.blank }) store.editSettings { x -> x.copy(vehicles = x.vehicles.filter { it.id != s.id }) }
+        if (s is Screen.DriverView && store.settings.value.drivers.any { it.id == s.id && it.name.isBlank() }) store.editSettings { x -> x.copy(drivers = x.drivers.filter { it.id != s.id }) }
     }
+
+    fun addVehicle() { val v = Vehicle(); store.editSettings { it.copy(vehicles = it.vehicles + v) }; open(Screen.VehicleView(v.id)) }
+    fun addDriver() { val d = Driver(); store.editSettings { it.copy(drivers = it.drivers + d) }; open(Screen.DriverView(d.id)) }
+
+    /** After the last stop: straight to the report of the day. */
+    fun showReport(tripId: String, day: Long) { tab(Screen.Home); open(Screen.TripView(tripId)); open(Screen.ReportView(tripId, day)) }
 
     /** null = not busy; otherwise progress 0..1 */
     var busy by mutableStateOf<Float?>(null); private set
@@ -152,18 +165,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return t
     }
 
-    fun createTrip(name: String, mode: TravelMode, day: Long) { val t = newTrip(name, mode, day); open(Screen.TripView(t.id)); open(Screen.Add(t.id, Purpose.STOP)) }
+    fun createTrip(name: String, mode: TravelMode, day: Long, vehicle: String? = null, driver: String? = null) { val t = newTrip(name, mode, day); store.editTrip(t.id) { it.copy(vehicle = vehicle, driver = driver) }; open(Screen.TripView(t.id)); open(Screen.Add(t.id, Purpose.STOP)) }
 
-    fun duplicate(t: Trip) {
-        val copies = t.stops.map { s -> s.fresh().copy(date = null) }
-        val c = t.copy(id = newId(), name = t.name, date = LocalDate.now().toEpochDay(), stops = copies, legs = emptyMap(), optimised = emptySet(), startedAt = emptyMap(), repeat = null, series = null)
-        store.putTrip(c); open(Screen.TripView(c.id))
+    /** A new route from an old one, without anything that happened on the old one. */
+    fun copyTrip(t: Trip, name: String, day: Long, keep: Set<String>, vehicle: String?, driver: String?) {
+        val ids = HashMap(mapOf(START to START, END to END))
+        val stops = t.stops.filter { it.id in keep }.map { s -> s.fresh().copy(date = null).also { ids[s.id] = it.id } }
+        // Known driving times still hold between stops that stay neighbours
+        val legs = t.legs.mapNotNull { (k, v) -> val (a, b) = k.split('>'); val x = ids[a]; val y = ids[b]; if (x != null && y != null) legKey(x, y) to v else null }.toMap()
+        val c = t.copy(id = newId(), name = name, date = day, stops = stops, legs = legs, optimised = emptySet(), startedAt = emptyMap(), ends = emptyMap(), repeat = null, series = null, vehicle = vehicle, driver = driver)
+        store.putTrip(c); tab(Screen.Home); open(Screen.TripView(c.id)); if (stops.isEmpty()) open(Screen.Add(c.id, Purpose.STOP))
     }
 
     fun resetProgress(id: String) {
         if (NavSession.state.value?.tripId == id) NavSession.stop()
+        store.leg = null
         store.editTrip(id) { t ->
-            t.copy(startedAt = emptyMap(), stops = t.stops.map { it.copy(arrivedAt = null, departedAt = null, skipped = false, drivenMeters = 0.0) })
+            t.copy(startedAt = emptyMap(), ends = emptyMap(), stops = t.stops.map { it.copy(arrivedAt = null, departedAt = null, skipped = false, drivenMeters = 0.0, plan = null, run = null) })
         }
     }
 

@@ -62,7 +62,7 @@ class MoreTest {
         val s = Logbook.summary(l, Odometer(1000.0, 2000.0))
         assertEquals(22.34, s.business, 1e-6); assertEquals(1000.0, s.total!!, 1e-6); assertEquals(1, s.noReason); assertFalse(s.problem)
         assertTrue(Logbook.summary(l, Odometer(1000.0, 1010.0)).problem)
-        val w = Logbook.workbook(2027, l, Odometer(1000.0, 2000.0), "Bakkie", "ABC 123 FS")
+        val w = Logbook.workbook(2027, l, Vehicle(make = "Chevrolet", model = "Trailblazer", reg = "ABC 123 FS", value = 400_000.0, odometer = mapOf(2027 to Odometer(1000.0, 2000.0))), Driver(name = "Anna", taxRef = "0"), CostScale.Claim(5.0, 22.34, 1000.0, 292))
         java.io.File("/tmp/logbook-test.xlsx").runCatching { writeBytes(w) }
         assertTrue(SheetReader.read(w).any { "Business kilometres" in it })
     }
@@ -84,5 +84,39 @@ class MoreTest {
         assertEquals(listOf(Turn.DEPART, Turn.RIGHT, Turn.ARRIVE), o.steps.map { it.turn }); assertEquals("B", o.steps[1].street)
         assertEquals(224.0, o.steps.sumOf { it.meters }, 1e-6); assertEquals(162.0, o.steps.sumOf { it.seconds }, 1e-6)
         val e = NavEngine(o, true); assertEquals("A", e.update(at(0.0, 50.0), 5.0, 1.3, 0).road)
+    }
+
+    @Test fun claimFollowsTheSarsTable() {
+        val v = Vehicle(value = 400_000.0); val end = d("2027-06-01")
+        // Whole year: 125393 / 20000 + 1.734 + 0.74
+        val c = CostScale.claim(2027, v, 8000.0, 20000.0, end)!!
+        assertEquals(365, c.days); assertEquals(8.74365, c.rate, 1e-6); assertEquals(69949.2, c.rand, 0.01)
+        assertEquals(6.26965 + 1.734, CostScale.claim(2027, v.copy(paysUpkeep = false), 8000.0, 20000.0, end)!!.rate, 1e-6)
+        assertEquals(184, CostScale.claim(2027, v.copy(usedFrom = d("2026-08-29").toEpochDay()), 1.0, 2.0, end)!!.days)
+        assertEquals(292, CostScale.claim(2027, v, 1.0, 2.0, d("2026-12-17"))!!.days)
+        assertEquals(CostScale.Missing.VALUE, CostScale.missing(2027, Vehicle(), 5.0)); assertEquals(CostScale.Missing.ODOMETER, CostScale.missing(2027, v, null))
+        assertEquals(CostScale.Missing.TABLE, CostScale.missing(2028, v, 5.0)); assertEquals(CostScale.Missing.COMPANY, CostScale.missing(2027, v.copy(owner = Owner.COMPANY), 5.0))
+        assertEquals(38_344.0 / 1000 + 1.82, CostScale.claim(2027, v.copy(value = 115_000.0), 1.0, 1000.0, end)!!.rate, 1e-6); assertEquals(68_487.0 / 1000 + 2.098, CostScale.claim(2027, v.copy(value = 115_001.0), 1.0, 1000.0, end)!!.rate, 1e-6)
+    }
+
+    @Test fun runMeterSeparatesStandingFromDriving() {
+        val m = RunMeter(false); var lat = -29.0; var t = 0L
+        fun go(v: Double, s: Int) = repeat(s) { t += 1000; lat += v / 111195; m.add(LatLng(lat, 26.0), v, 5.0, t) }
+        go(0.0, 1); go(20.0, 100); go(0.0, 50); go(45.0, 1); go(20.0, 10); go(30.0, 2)
+        assertEquals(163.0, m.drive, 1e-6); assertEquals(113.0, m.moving, 1e-6); assertEquals(108.0, m.top, 1e-6)
+    }
+
+    @Test fun reportComparesPlanAndDrive() {
+        val h = 3600_000L; val day = 100L
+        val a = Stop(id = "a", name = "A", pos = p, visitMin = 15, arrivedAt = 9 * h, departedAt = 9 * h + 30 * 60_000, plan = Planned(9 * h - 5 * 60_000, 1800.0, 20_000.0), run = Run(2400.0, 2000.0, 118.0), drivenMeters = 24_000.0)
+        val b = Stop(id = "b", name = "B", pos = p, to = 600, arrivedAt = 10 * h + 60_000, departedAt = 10 * h + 11 * 60_000, plan = Planned(10 * h, 1500.0, 10_000.0), run = Run(1800.0, 1500.0, 80.0), drivenMeters = 10_000.0)
+        val t = Trip(name = "T", date = day, stops = listOf(a, b, Stop(id = "c", name = "C", pos = p, skipped = true)), startedAt = mapOf(day to 8 * h), start = Place(name = "Office", pos = p), endMode = EndMode.RETURN)
+        assertTrue(t.headingBack(day)); assertEquals("Office", t.target(END, day)!!.name)
+        val r = Reports.build(t.copy(ends = mapOf(day to t.endStop(day)!!.copy(arrivedAt = 11 * h, departedAt = 11 * h, plan = Planned(11 * h, 1000.0, 9000.0), run = Run(1800.0, 1700.0, 90.0), drivenMeters = 11_000.0))), day, 0)
+        assertEquals(3, r.legs.size); assertEquals(2, r.visited); assertEquals(45_000.0, r.meters, 1e-6); assertEquals(6000.0, r.drive, 1e-6); assertEquals(27.0, r.average!!, 1e-6); assertEquals(118.0, r.top!!, 1e-6)
+        assertEquals(300.0, r.legs[0].diff!!, 1e-6); assertEquals(1, r.onTime); assertEquals(2, r.judged); assertEquals(800.0, r.standing, 1e-6); assertEquals("A", r.slowest!!.stop.name); assertEquals(3.0 * 3600, r.out!!, 1e-6); assertEquals(1, r.skipped.size)
+        val w = Reports.workbook(t, day, r, Vehicle(make = "VW", litres = 8.0, price = 20.0), Driver(name = "Anna")) { "x" }
+        java.io.File("/tmp/report-test.xlsx").runCatching { writeBytes(w) }
+        assertEquals(listOf("Route", "T"), SheetReader.read(w)[1])
     }
 }

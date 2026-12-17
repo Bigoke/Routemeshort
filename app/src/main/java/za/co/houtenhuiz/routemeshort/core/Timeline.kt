@@ -78,7 +78,9 @@ object Timeline {
         if (endPos != null && rows.isNotEmpty()) {
             val l = leg(prevId, prev, END, endPos)
             endDrive = l.seconds * traffic.at(t); endMeters = l.meters
-            endArrive = t + endDrive
+            val came = trip.ends[day]?.arrivedAt
+            endArrive = if (came != null) actual(came).also { endDrive = max(0.0, it - t) }
+                else if (nextOpen && started != null && nowSec != null) nowSec + (nextLegSec ?: max(60.0, t + endDrive - nowSec)) else t + endDrive
             meters += l.meters; drive += endDrive; est = est || l.estimated
             t = endArrive
         }

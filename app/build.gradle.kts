@@ -22,7 +22,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = runNumber
-        versionName = "1.1.$runNumber"
+        versionName = "1.2.$runNumber"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("string", "developer_name", "Houtenhuiz Development Studio")
     }

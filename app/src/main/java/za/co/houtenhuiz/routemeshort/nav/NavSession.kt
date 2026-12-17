@@ -31,7 +31,10 @@ data class NavState(
     val offline: Boolean = false,
     val late: String? = null,
     val weather: String? = null,
-)
+) {
+    /** On the way to the end point, after the last stop. */
+    val home get() = stopId == END
+}
 
 /** The trip being driven right now. Lives outside the screen so it carries on with the display off. */
 object NavSession {
@@ -46,6 +49,8 @@ object NavSession {
     private var job: Job? = null
     private var last: Location? = null
     private var driven = 0.0
+    private var meter = RunMeter(false)
+    private var savedAt = 0L
     private var legStart = 0L
     private var fromName = ""
     private var lastRoute = 0L
@@ -58,7 +63,7 @@ object NavSession {
     fun resume(c: Context): Boolean {
         if (_state.value != null) return true
         val s = Store.get(c); val (trip, day) = s.driving ?: return false
-        if (day != LocalDate.now().toEpochDay() || s.trip(trip)?.stopsOn(day)?.any { !it.closed && !it.leftOut } != true) { s.driving = null; return false }
+        if (day != LocalDate.now().toEpochDay() || s.trip(trip)?.stopsOn(day)?.any { !it.closed && !it.leftOut } != true && s.trip(trip)?.headingBack(day) != true) { s.driving = null; return false }
         start(c, trip, day)
         return _state.value != null
     }
@@ -71,7 +76,18 @@ object NavSession {
         sounds?.close(); sounds = Sounds(app, t.mode == TravelMode.WALK) { store.settings.value }
         store.driving = tripId to day; weatherAt = 0; weatherTold.clear()
         lateTold.clear(); last = null
-        if (t.startedAt[day] == null) store.editTrip(tripId) { it.copy(startedAt = it.startedAt + (day to System.currentTimeMillis())) }
+        val set = store.settings.value
+        if (t.startedAt[day] == null) {
+            // Keep what was planned, so the report can compare it with what happened
+            val plan = Timeline.build(t, day, traffic(day, t.mode == TravelMode.WALK)); val zero = dayStart(day)
+            fun ms(sec: Double) = zero + (sec * 1000).toLong()
+            val by = plan.rows.associateBy { it.stop.id }
+            store.editTrip(tripId) { x ->
+                x.copy(startedAt = x.startedAt + (day to System.currentTimeMillis()), stops = x.stops.map { s -> by[s.id]?.let { r -> s.copy(plan = Planned(ms(r.arrive), r.driveSec, r.meters)) } ?: s },
+                    ends = plan.endArrive?.let { e -> x.endStop(day)?.let { s -> x.ends + (day to s.copy(plan = Planned(ms(e), plan.endDrive, plan.endMeters))) } } ?: x.ends)
+            }
+        }
+        store.editTrip(tripId) { it.copy(vehicle = set.car(it)?.id, driver = set.driver(it)?.id) }
         val done = t.stopsOn(day).lastOrNull { it.departedAt != null }
         fromName = done?.name ?: t.start?.name ?: "Start"
         if (next(tripId, day)) ContextCompat.startForegroundService(app, Intent(app, NavService::class.java))
@@ -81,10 +97,19 @@ object NavSession {
     private fun next(tripId: String, day: Long): Boolean {
         val t = store.trip(tripId) ?: return false
         val list = t.stopsOn(day).filter { !it.leftOut }
-        val s = list.firstOrNull { !it.closed }
+        val s = list.firstOrNull { !it.closed } ?: if (t.headingBack(day)) t.endStop(day) else null
         job?.cancel(); engine = null; driven = 0.0; legStart = System.currentTimeMillis(); lastRoute = 0
         if (s == null) { stop(); return false }
-        _state.value = NavState(tripId, day, s.id, t.mode == TravelMode.WALK, list.indexOf(s) + 1, list.size, pos = last?.let { LatLng(it.latitude, it.longitude) }, arrived = s.arrivedAt != null)
+        val walk = t.mode == TravelMode.WALK
+        val kept = store.leg?.takeIf { it.trip == tripId && it.day == day && it.stop == s.id }
+        driven = kept?.meters ?: 0.0; meter = RunMeter(walk, kept?.run ?: Run(0.0, 0.0, 0.0))
+        // The order may have changed since the start: compare with the leg that is really being driven
+        if (s.arrivedAt == null) {
+            val now = Timeline.build(t, day, traffic(day, walk), dayStart(day), (System.currentTimeMillis() - dayStart(day)) / 1000.0); val r = now.rows.firstOrNull { it.stop.id == s.id }
+            val drive = if (s.id == END) now.endDrive else r?.driveSec; val m = if (s.id == END) now.endMeters else r?.meters; val arrive = if (s.id == END) now.endArrive else r?.arrive
+            if (drive != null && m != null && arrive != null) editStop(tripId, day, s.id) { it.copy(plan = Planned(it.plan?.arrive ?: (dayStart(day) + (arrive * 1000).toLong()), drive, m)) }
+        }
+        _state.value = NavState(tripId, day, s.id, t.mode == TravelMode.WALK, if (s.id == END) list.size else list.indexOf(s) + 1, list.size, pos = last?.let { LatLng(it.latitude, it.longitude) }, arrived = s.arrivedAt != null)
         last?.let { if (s.arrivedAt == null) reroute(LatLng(it.latitude, it.longitude)) }
         return true
     }
@@ -98,6 +123,10 @@ object NavSession {
             // Ignore jitter while standing still and jumps after losing the signal in a garage or tunnel
             if (d > 8 && d < 5000) { driven += d; last = l }
         } else if (l.accuracy < 60 || prev == null) last = l
+        if (!st.arrived) {
+            meter.add(p, if (l.hasSpeed()) l.speed.toDouble() else null, l.accuracy.toDouble(), l.elapsedRealtimeNanos / 1_000_000)
+            if (System.currentTimeMillis() - savedAt > 15_000) { savedAt = System.currentTimeMillis(); keepLeg(st) }
+        }
         if (st.arrived) { _state.update { it?.copy(pos = p) }; return }
         val e = engine
         if (e == null) {
@@ -115,9 +144,11 @@ object NavSession {
         else if (g.offRoute && job?.isActive != true && System.currentTimeMillis() - lastRoute > 8000) { sounds?.offRoute(); reroute(p) }
     }
 
-    private fun traffic(day: Long): Traffic {
-        val s = store.settings.value; val t = _state.value
-        if (t?.walking == true) return Traffic.NONE
+    private fun keepLeg(st: NavState) { val x = Store.Leg(st.tripId, st.day, st.stopId, driven, meter.run()); scope.launch(Dispatchers.IO) { runCatching { store.leg = x } } }
+
+    private fun traffic(day: Long, walking: Boolean = _state.value?.walking == true): Traffic {
+        val s = store.settings.value
+        if (walking) return Traffic.NONE
         return Traffic(s.basePercent, s.peakPercent, LocalDate.ofEpochDay(day).dayOfWeek.value <= 5)
     }
 
@@ -136,7 +167,7 @@ object NavSession {
         if (!store.settings.value.weather || now - weatherAt < 20 * 60_000) return
         weatherAt = now
         scope.launch {
-            val stop = store.trip(st.tripId)?.stops?.firstOrNull { it.id == st.stopId } ?: return@launch
+            val stop = store.trip(st.tripId)?.target(st.stopId, st.day) ?: return@launch
             val f = withContext(Dispatchers.IO) { weather.forecasts(listOf(here, stop.pos)) }
             val sec = now / 1000
             val there = (_state.value?.arriveAt ?: now) / 1000
@@ -149,7 +180,7 @@ object NavSession {
     private fun reroute(from: LatLng) {
         val st = _state.value ?: return
         val t = store.trip(st.tripId) ?: return
-        val s = t.stops.firstOrNull { it.id == st.stopId } ?: return
+        val s = t.target(st.stopId, st.day) ?: return
         lastRoute = System.currentTimeMillis()
         job = scope.launch {
             val live = withContext(Dispatchers.IO) { routing.route(listOf(from, s.pos), st.walking)?.firstOrNull() }
@@ -178,17 +209,22 @@ object NavSession {
 
     private fun editStop(f: (Stop) -> Stop) {
         val st = _state.value ?: return
-        store.editTrip(st.tripId) { t -> t.copy(stops = t.stops.map { if (it.id == st.stopId) f(it) else it }) }
+        editStop(st.tripId, st.day, st.stopId, f)
+    }
+
+    private fun editStop(trip: String, day: Long, id: String, f: (Stop) -> Stop) = store.editTrip(trip) { t ->
+        if (id == END) t.endStop(day)?.let { t.copy(ends = t.ends + (day to f(it))) } ?: t else t.copy(stops = t.stops.map { if (it.id == id) f(it) else it })
     }
 
     fun arrive() {
         val st = _state.value ?: return
         if (st.arrived) return
-        val t = store.trip(st.tripId); val s = t?.stops?.firstOrNull { it.id == st.stopId }
+        val t = store.trip(st.tripId); val s = t?.target(st.stopId, st.day)
         val now = System.currentTimeMillis()
-        editStop { it.copy(arrivedAt = now, drivenMeters = driven, arrivedPos = last?.let { l -> LatLng(l.latitude, l.longitude) }) }
-        if (s != null && driven > 50) store.addLog(LogEntry(startedAt = legStart, endedAt = now, from = fromName, to = s.name, meters = driven, trip = t.name, walking = st.walking, reason = t.name))
+        editStop { it.copy(arrivedAt = now, drivenMeters = driven, run = meter.run(), arrivedPos = last?.let { l -> LatLng(l.latitude, l.longitude) }) }
+        if (s != null && driven > 50) store.addLog(LogEntry(startedAt = legStart, endedAt = now, from = fromName, to = s.name, meters = driven, trip = t.name, walking = st.walking, reason = t.name, vehicle = t.vehicle, driver = t.driver))
         if (s != null) fromName = s.name
+        store.leg = null
         _state.update { it?.copy(arrived = true) }
     }
 
@@ -198,15 +234,20 @@ object NavSession {
         arrive()
         val now = System.currentTimeMillis()
         editStop { it.copy(departedAt = now) }
+        if (st.home) { stop(); return }
         store.trip(st.tripId)?.let { t -> t.stops.firstOrNull { it.id == st.stopId }?.let { s -> store.addVisit(Visit(name = s.name, pos = s.pos, arrived = s.arrivedAt ?: now, left = now, trip = t.name, note = s.note)) } }
         next(st.tripId, st.day)
     }
 
     fun skip() {
         val st = _state.value ?: return
+        if (st.home) { stop(); return }
         editStop { it.copy(skipped = true) }
-        next(st.tripId, st.day)
+        // The road so far counts towards the next stop, so no kilometres go missing
+        carry { next(st.tripId, st.day) }
     }
+
+    private fun carry(f: () -> Boolean) { val here = _state.value?.arrived != true; val d = driven; val t0 = legStart; val m = meter; if (f() && here) { driven = d; legStart = t0; meter = m } }
 
     /** Plans were changed while driving: follow the new order. */
     fun refresh(force: Boolean = false) {
@@ -215,11 +256,13 @@ object NavSession {
         if (force) { next(st.tripId, st.day); return }
         if (st.arrived) return
         val s = open.firstOrNull { !it.closed }
+        if (s == null && st.home) return
         // Same next stop: keep the route that is already running, only the counter can change
-        if (s?.id == st.stopId) _state.update { it?.copy(number = open.indexOf(s) + 1, count = open.size) } else { val d = driven; val t0 = legStart; if (next(st.tripId, st.day)) { driven = d; legStart = t0 } }
+        if (s?.id == st.stopId) _state.update { it?.copy(number = open.indexOf(s) + 1, count = open.size) } else { carry { next(st.tripId, st.day) } }
     }
 
     fun stop() {
+        _state.value?.let { if (!it.arrived && driven > 50) store.leg = Store.Leg(it.tripId, it.day, it.stopId, driven, meter.run()) }
         job?.cancel(); engine = null; sounds?.close(); sounds = null; _state.value = null; last = null
         if (::store.isInitialized) store.driving = null
         // The service watches the state and stops itself. Stopping it from here could hit it before it has started.

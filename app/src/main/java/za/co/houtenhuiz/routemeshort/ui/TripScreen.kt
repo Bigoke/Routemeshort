@@ -58,7 +58,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
     val days = trip.days()
     var picked by remember { mutableStateOf<Long?>(null) }
     val day = picked?.takeIf { it in days } ?: days.firstOrNull { d -> trip.stopsOn(d).any { !it.closed } } ?: days.first()
-    var setup by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var reset by remember { mutableStateOf(false) }; var rename by remember { mutableStateOf(false) }
+    var setup by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var reset by remember { mutableStateOf(false) }; var rename by remember { mutableStateOf(false) }; var copy by remember { mutableStateOf(false) }
 
     // Recalculate every half minute while the trip is under way
     var tick by remember { mutableIntStateOf(0) }
@@ -89,7 +89,8 @@ fun TripScreen(vm: AppViewModel, id: String) {
         }
     }
 
-    val start = { if (open.isNotEmpty()) NavSession.start(context, id, day) }
+    val back = underway && day == java.time.LocalDate.now().toEpochDay() && trip.headingBack(day)
+    val start = { if (open.isNotEmpty() || back) NavSession.start(context, id, day) }
     val permit = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (Locator.allowed(context)) start() else vm.message = "Navigation needs your precise location. Allow it in the phone's app settings."
     }
@@ -124,7 +125,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
                             val about = if (plan.estimated) "~" else ""
                             Figure("${plan.rows.size}", if (plan.rows.size == 1) "stop" else "stops"); Figure(about + Fmt.km(plan.totalMeters), "distance")
                             Figure(about + Fmt.duration(plan.totalDrive), if (trip.mode == TravelMode.WALK) "walking" else "driving")
-                            if (trip.mode == TravelMode.DRIVE) settings.fuelCost(plan.totalMeters)?.let { Figure("R" + Math.round(it), "fuel") }
+                            if (trip.mode == TravelMode.DRIVE) settings.car(trip)?.cost(plan.totalMeters)?.let { Figure("R" + Math.round(it), "fuel") }
                             Figure(Fmt.clock(plan.finish), "finish")
                         }
                         HorizontalDivider(color = c.outlineVariant)
@@ -146,7 +147,9 @@ fun TripScreen(vm: AppViewModel, id: String) {
                                 DropdownMenuItem({ Text("Share trip sheet (PDF)") }, { menu = false; Share.pdf(context, trip, day, plan) }, enabled = plan.rows.isNotEmpty())
                                 DropdownMenuItem({ Text("Optimise again") }, { menu = false; vm.optimise(id, day) }, enabled = open.isNotEmpty())
                                 DropdownMenuItem({ Text("Save map for offline use") }, { menu = false; offline = 0f; OfflineMaps.save(context, trip.name, line.ifEmpty { markers.map { it.pos } }, dark, { offline = it }) { ok -> offline = null; vm.message = if (ok) "The map for this route is saved. It works without signal." else "Couldn't save the map. Check your connection and try again." } }, enabled = markers.isNotEmpty() && offline == null)
-                                DropdownMenuItem({ Text("Use again today") }, { menu = false; vm.back(); vm.duplicate(trip) })
+                                DropdownMenuItem({ Text("Copy route") }, { menu = false; copy = true })
+                                if (underway) DropdownMenuItem({ Text("Travel report") }, { menu = false; vm.open(Screen.ReportView(id, day)) })
+                                if (back) DropdownMenuItem({ Text("Navigate to the end point") }, { menu = false; go() })
                                 if (underway) DropdownMenuItem({ Text("Clear progress") }, { menu = false; reset = true })
                             }
                         }
@@ -161,15 +164,16 @@ fun TripScreen(vm: AppViewModel, id: String) {
                     Column(Modifier.weight(1f)) { Text(vm.busyText, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(8.dp)); LinearProgressIndicator({ vm.busy ?: 0f }, Modifier.fillMaxWidth()) }
                     TextButton({ vm.cancelWork() }) { Text("Cancel") }
                 } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Cta("Add stops", Modifier.weight(1f), Icons.Rounded.Add, soft = open.isNotEmpty()) { vm.open(Screen.Add(id, Purpose.STOP)) }
+                    Cta("Add stops", Modifier.weight(1f), Icons.Rounded.Add, soft = open.isNotEmpty() || underway) { vm.open(Screen.Add(id, Purpose.STOP)) }
                     if (open.isNotEmpty()) {
                         if (ready) Cta(if (underway) "Continue" else "Start", Modifier.weight(1f), Icons.Rounded.Navigation) { go() }
                         else Cta("Optimise", Modifier.weight(1f), Icons.Rounded.Route) { vm.optimise(id, day) }
-                    }
+                    } else if (underway) Cta("Report", Modifier.weight(1f), Icons.Rounded.Assessment) { vm.open(Screen.ReportView(id, day)) }
                 }
             }
         }
     }
+    if (copy) CopySheet(vm, trip) { copy = false }
     if (setup) SetupSheet(vm, trip) { setup = false }
     if (rename) InputDialog("Rename route", trip.name, "Route name", "Save", { rename = false }) { n -> vm.editTrip(id, false) { it.copy(name = n) } }
     if (reset) AskDialog("Clear progress?", "Arrival and departure times for this route are removed, so you can start it again.", "Clear", { reset = false }) { vm.resetProgress(id) }
@@ -301,6 +305,7 @@ private fun SetupSheet(vm: AppViewModel, trip: Trip, onClose: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Choice(listOf(TravelMode.DRIVE to "Driving", TravelMode.WALK to "Walking"), trip.mode) { m -> if (m != trip.mode) edit(true) { it.copy(mode = m) } }
             Line(Icons.Rounded.CalendarMonth, "Date", dateLong(trip.date), onClick = { ask = "date" })
+            WhoAndWhat(vm, trip.mode, trip.vehicle, trip.driver, true, onClose, { v -> edit(false) { it.copy(vehicle = v) } }, { v -> edit(false) { it.copy(driver = v) } })
             Line(Icons.Rounded.Schedule, "Leave at", Fmt.clockMin(trip.departMin), onClick = { ask = "depart" })
             Line(Icons.Rounded.TripOrigin, "Start", trip.start?.name ?: "My location when I optimise", onClick = { onClose(); vm.open(Screen.Add(trip.id, Purpose.START)) }) {
                 if (trip.start != null) IconButton({ edit(true) { it.copy(start = null) } }) { Icon(Icons.Rounded.MyLocation, "Use my location") }

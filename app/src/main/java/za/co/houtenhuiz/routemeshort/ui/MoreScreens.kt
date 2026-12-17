@@ -90,10 +90,10 @@ fun SettingsScreen(vm: AppViewModel) {
                 Line(Icons.Rounded.Timelapse, "In weekday peak hours", "06:30 to 08:30 and 16:00 to 18:00") { Stepper(s.peakPercent, 5, 0..200, { "$it%" }) { v -> set { it.copy(peakPercent = v) } } }
                 Toggle(Icons.Rounded.Thunderstorm, "Weather and warnings", "Forecast by Open-Meteo", s.weather) { v -> set { it.copy(weather = v) } }
             }
-            Label("Vehicle")
+            Label("Vehicles and drivers")
             Group {
-                Line(Icons.Rounded.DirectionsCar, "Vehicle and registration", listOf(s.vehicle, s.reg).filter { it.isNotBlank() }.joinToString(", ").ifBlank { tr("Shown on the logbook") }, onClick = { ask = "car" })
-                Line(Icons.Rounded.LocalGasStation, "Fuel cost", if (s.litres > 0 && s.price > 0) tr("{0} l/100 km at R{1} a litre", num(s.litres), num(s.price)) else "Fill in to see what each trip costs", onClick = { ask = "fuel" })
+                Line(Icons.Rounded.DirectionsCar, "Vehicles", s.vehicles.joinToString(", ") { it.title }.ifBlank { tr("SARS details, fuel cost and odometer") }, onClick = { vm.open(Screen.Vehicles) })
+                Line(Icons.Rounded.Person, "Drivers", s.drivers.joinToString(", ") { it.name }.ifBlank { tr("Shown on reports and logbooks") }, onClick = { vm.open(Screen.Drivers) })
             }
             Label("Address search")
             Group {
@@ -127,16 +127,14 @@ fun SettingsScreen(vm: AppViewModel) {
             }, confirmButton = { TextButton({ set { it.copy(orsKey = t) }; ask = "" }) { Text("Save") } }, dismissButton = { TextButton({ ask = "" }) { Text("Cancel") } })
         }
         "maps" -> AskDialog("Delete offline maps?", "You can save them again from each route.", "Delete", { ask = "" }) { OfflineMaps.clear(context) { maps = 0 } }
-        "car" -> Two("Vehicle", "Make and model", s.vehicle, "Registration", s.reg, false, { ask = "" }) { a, b -> set { it.copy(vehicle = a, reg = b.uppercase()) } }
-        "fuel" -> Two("Fuel cost", "Litres per 100 km", num(s.litres), "Price of a litre (R)", num(s.price), true, { ask = "" }) { a, b -> set { it.copy(litres = dec(a) ?: 0.0, price = dec(b) ?: 0.0) } }
     }
 }
 
-private fun num(d: Double?) = if (d == null || d == 0.0) "" else if (d % 1 == 0.0) "%.0f".format(Locale.US, d) else "%.2f".format(Locale.US, d).trimEnd('0')
-private fun dec(s: String) = s.replace(" ", "").replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 }
+internal fun num(d: Double?) = if (d == null || d == 0.0) "" else if (d % 1 == 0.0) "%.0f".format(Locale.US, d) else "%.2f".format(Locale.US, d).trimEnd('0')
+internal fun dec(s: String) = s.replace(" ", "").replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 }
 
 @Composable
-private fun Two(title: String, l1: String, v1: String, l2: String, v2: String, number: Boolean, onClose: () -> Unit, set: (String, String) -> Unit) {
+internal fun Two(title: String, l1: String, v1: String, l2: String, v2: String, number: Boolean, onClose: () -> Unit, set: (String, String) -> Unit) {
     var a by remember { mutableStateOf(v1) }; var b by remember { mutableStateOf(v2) }
     val k = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text)
     AlertDialog(onClose, title = { Text(title, style = MaterialTheme.typography.titleLarge) }, text = {
@@ -150,16 +148,19 @@ fun LogScreen(vm: AppViewModel) {
     val context = LocalContext.current; val z = ZoneId.systemDefault(); val c = MaterialTheme.colorScheme; val today = LocalDate.now()
     fun day(e: LogEntry) = Instant.ofEpochMilli(e.startedAt).atZone(z).toLocalDate()
     fun km(m: Double) = "%,.1f km".format(Locale.US, m / 1000)
-    val drives = log.filter { !it.walking }
+    var chosen by remember { mutableStateOf(s.car?.id) }; val car = s.vehicles.firstOrNull { it.id == chosen } ?: s.car; var why by remember { mutableStateOf(false) }
+    val drives = log.filter { !it.walking && (car == null || s.carOf(it) == car.id) }
     val years = (drives.map { Logbook.year(day(it)) } + Logbook.year(today)).distinct().sortedDescending()
     var year by remember { mutableIntStateOf(Logbook.year(today)) }; var pick by remember { mutableStateOf(false) }; var edit by remember { mutableStateOf<LogEntry?>(null) }; var odo by remember { mutableStateOf(false) }; var share by remember { mutableStateOf(false) }
     val mine = drives.filter { Logbook.year(day(it)) == year }
-    val rows = mine.map { Drive(day(it), it.from, it.to, it.meters / 1000, it.business, it.reason) }
-    val o = s.odometer[year] ?: Odometer(); val sum = Logbook.summary(rows, o)
+    val rows = mine.map { Drive(day(it), it.from, it.to, it.meters / 1000, it.business, it.reason, s.drivers.firstOrNull { d -> d.id == it.driver }?.name.orEmpty()) }
+    val o = car?.odometer?.get(year) ?: Odometer(); val sum = Logbook.summary(rows, o)
+    val claim = car?.let { CostScale.claim(year, it, sum.business, sum.total, today) }; val payer = s.drivers.firstOrNull { d -> mine.mapNotNull { it.driver }.distinct().singleOrNull() == d.id } ?: s.me
     Page("Logbook", null, actions = {
         Box { TextButton({ pick = true }) { Raw(tr("Tax year {0}", year)); Icon(Icons.Rounded.ArrowDropDown, null) }; DropdownMenu(pick, { pick = false }) { years.forEach { y -> DropdownMenuItem({ Raw(tr("Tax year {0}", y)) }, { year = y; pick = false }) } } }
     }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(bottom = 32.dp)) {
+            if (s.vehicles.size > 1) item { Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { s.vehicles.forEach { v -> FilterChip(v.id == car?.id, { chosen = v.id }, { Raw(v.title) }) } } }
             item {
                 Column(Modifier.padding(16.dp, 4.dp).fillMaxWidth().background(SignFill, RoundedCornerShape(26.dp)).padding(22.dp)) {
                     Text("Business kilometres", color = Color(0xFFBFE6D6)); Raw(km(sum.business * 1000), color = Color.White, style = MaterialTheme.typography.displaySmall)
@@ -170,8 +171,12 @@ fun LogScreen(vm: AppViewModel) {
             item {
                 Spacer(Modifier.height(12.dp))
                 Group {
-                    Line(Icons.Rounded.Speed, "Odometer", tr("1 March: {0}, end of February: {1}", num(o.open).ifBlank { tr("not filled in") }, num(o.close).ifBlank { tr("not filled in") }), onClick = { odo = true })
-                    Line(Icons.Rounded.IosShare, "Share for your tax return", "Excel or PDF, in the order SARS asks for", onClick = { share = true })
+                    Line(Icons.Rounded.Speed, "Odometer", tr("1 March: {0}, end of February: {1}", num(o.open).ifBlank { tr("not filled in") }, num(o.close).ifBlank { tr("not filled in") }), onClick = { if (car == null) vm.addVehicle() else odo = true })
+                    if (car == null) Line(Icons.Rounded.DirectionsCar, "Add your vehicle", "SARS asks for its details on the logbook", onClick = { vm.addVehicle() })
+                    else Line(Icons.Rounded.Calculate, "Estimate from the SARS table", claim?.let { tr("R{0} so far, at R{1} per km", "%,.0f".format(Locale.US, it.rand), "%.2f".format(Locale.US, it.rate)) } ?: when (CostScale.missing(year, car, sum.total)) {
+                        CostScale.Missing.VALUE -> "Fill in what the vehicle cost"; CostScale.Missing.ODOMETER -> "Fill in both odometer readings"; CostScale.Missing.COMPANY -> "Not for a company car"; else -> "No table in the app for this tax year"
+                    }, onClick = { why = true })
+                    Line(Icons.Rounded.IosShare, "Share for your tax return", "Excel or PDF, in the order SARS asks for", onClick = { if (car == null) vm.addVehicle() else share = true })
                 }
             }
             if (sum.problem) item { Notice("The logged kilometres are more than the odometer allows. Check the readings.", true, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp)) { odo = true } }
@@ -200,6 +205,7 @@ fun LogScreen(vm: AppViewModel) {
                 Choice(listOf(true to "Business", false to "Private"), x.business) { x = x.copy(business = it) }
                 if (x.business) Edit("Reason for the trip", e.reason, androidx.compose.ui.text.input.KeyboardCapitalization.Sentences) { x = x.copy(reason = it) }
                 Edit("Kilometres", t, type = KeyboardType.Decimal) { t = it }
+                if (s.vehicles.size > 1) { Label("Vehicle"); Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { s.vehicles.forEach { v -> FilterChip(v.id == s.carOf(x), { x = x.copy(vehicle = v.id) }, { Raw(v.title) }) } } }
                 Text("Driving between home and your usual workplace counts as private for SARS.", Modifier.padding(20.dp, 6.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 Row(Modifier.padding(20.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Cta("Delete", Modifier.weight(1f), soft = true) { vm.store.removeLog(e.id); edit = null }
@@ -208,9 +214,15 @@ fun LogScreen(vm: AppViewModel) {
             }
         }
     }
-    if (odo) Two("Odometer", "Reading on 1 March (km)", num(o.open), "Reading at the end of February (km)", num(o.close), true, { odo = false }) { a, b -> vm.store.editSettings { it.copy(odometer = it.odometer + (year to Odometer(dec(a), dec(b)))) } }
-    if (share) AlertDialog({ share = false }, title = { Text("Share the logbook", style = MaterialTheme.typography.titleLarge) }, text = { Text("Check it before you send it to SARS. Private trips are left out.") },
-        confirmButton = { TextButton({ share = false; Share.logbook(context, year, rows, o, s.vehicle, s.reg) }) { Raw("Excel") } }, dismissButton = { Row { TextButton({ share = false }) { Text("Cancel") }; TextButton({ share = false; Share.logbookPdf(context, year, rows, o, s.vehicle, s.reg) }) { Raw("PDF") } } })
+    if (odo && car != null) OdometerDialog(vm, car, year) { odo = false }
+    if (why && car != null) AlertDialog({ why = false }, title = { Text("Estimate from the SARS table", style = MaterialTheme.typography.titleLarge) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            claim?.let { Raw(tr("{0} business km x R{1} = R{2}", "%,.1f".format(Locale.US, it.business), "%.2f".format(Locale.US, it.rate), "%,.0f".format(Locale.US, it.rand)), style = MaterialTheme.typography.titleMedium); Raw(tr("Counted over {0} of 365 days, from the vehicle's value, all kilometres on the odometer, and who pays for fuel and maintenance.", it.days)) }
+            Text("This is the cost of your business travel by the SARS table, not your refund. You can only set it off against a travel allowance, and never for more than the allowance. Ask your tax practitioner if you are unsure.")
+        }
+    }, confirmButton = { TextButton({ why = false }) { Text("Got it") } }, dismissButton = { TextButton({ why = false; vm.open(Screen.VehicleView(car.id)) }) { Text("Vehicle details") } })
+    if (share && car != null) AlertDialog({ share = false }, title = { Text("Share the logbook", style = MaterialTheme.typography.titleLarge) }, text = { Text("Check it before you send it to SARS. Private trips are left out.") },
+        confirmButton = { TextButton({ share = false; Share.logbook(context, year, rows, car, payer, claim) }) { Raw("Excel") } }, dismissButton = { Row { TextButton({ share = false }) { Text("Cancel") }; TextButton({ share = false; Share.logbookPdf(context, year, rows, car, payer, claim) }) { Raw("PDF") } } })
 }
 
 @Composable

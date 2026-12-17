@@ -81,6 +81,11 @@ fun AppRoot(vm: AppViewModel) {
                                 Screen.LogView -> LogScreen(vm)
                                 Screen.PlacesView -> PlacesScreen(vm)
                                 Screen.About -> AboutScreen(vm)
+                                Screen.Vehicles -> VehiclesScreen(vm)
+                                Screen.Drivers -> DriversScreen(vm)
+                                is Screen.VehicleView -> VehicleScreen(vm, s.id)
+                                is Screen.DriverView -> DriverScreen(vm, s.id)
+                                is Screen.ReportView -> ReportScreen(vm, s)
                             }
                         }
                     }
@@ -171,6 +176,7 @@ fun icon(k: Kind): ImageVector = when (k) {
 @Composable
 private fun NewRoute(vm: AppViewModel, onClose: () -> Unit) {
     var name by remember { mutableStateOf("") }; var mode by remember { mutableStateOf(TravelMode.DRIVE) }
+    var car by remember { mutableStateOf<String?>(null) }; var who by remember { mutableStateOf<String?>(null) }
     var day by remember { mutableStateOf(vm.suggestedDay()) }; var pick by remember { mutableStateOf(false) }
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().imePadding().padding(bottom = 18.dp)) {
@@ -178,7 +184,8 @@ private fun NewRoute(vm: AppViewModel, onClose: () -> Unit) {
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(20.dp, 14.dp, 20.dp, 8.dp), label = { Text("Name, such as Monday clients") }, singleLine = true, shape = MaterialTheme.shapes.medium, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(KeyboardCapitalization.Sentences))
             Choice(listOf(TravelMode.DRIVE to "Driving", TravelMode.WALK to "Walking"), mode) { mode = it }
             Line(Icons.Rounded.CalendarMonth, "Date", dateLong(day), onClick = { pick = true })
-            Cta("Add stops", Modifier.fillMaxWidth().padding(20.dp, 10.dp, 20.dp, 0.dp), Icons.Rounded.Add) { onClose(); vm.createTrip(name.trim(), mode, day) }
+            WhoAndWhat(vm, mode, car, who, false, onClose, { car = it }, { who = it })
+            Cta("Add stops", Modifier.fillMaxWidth().padding(20.dp, 10.dp, 20.dp, 0.dp), Icons.Rounded.Add) { onClose(); vm.createTrip(name.trim(), mode, day, car, who) }
         }
     }
     if (pick) DateDialog(day, { pick = false }) { day = it }
@@ -234,12 +241,14 @@ private fun TripRow(vm: AppViewModel, t: Trip) {
                 IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, tr("Options for {0}", t.name)) }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Rename") }, { menu = false; ask = "name" })
-                    DropdownMenuItem({ Text("Use again today") }, { menu = false; vm.duplicate(t) })
+                    DropdownMenuItem({ Text("Copy route") }, { menu = false; ask = "copy" })
+                    t.startedAt.keys.maxOrNull()?.let { d -> DropdownMenuItem({ Text("Travel report") }, { menu = false; vm.open(Screen.ReportView(t.id, d)) }) }
                     DropdownMenuItem({ Text("Delete") }, { menu = false; ask = "delete" })
                 }
             }
         }
     }
+    if (ask == "copy") CopySheet(vm, t) { ask = "" }
     if (ask == "name") InputDialog("Rename route", t.name, "Route name", "Save", { ask = "" }) { n -> vm.editTrip(t.id, false) { it.copy(name = n) } }
     if (ask == "delete") AskDialog(tr("Delete {0}?", t.name), "Its stops and times are removed. The logbook is kept.", "Delete", { ask = "" }) {
         if (NavSession.state.value?.tripId == t.id) NavSession.stop()

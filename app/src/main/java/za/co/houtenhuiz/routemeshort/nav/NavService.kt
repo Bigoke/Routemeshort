@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import za.co.houtenhuiz.routemeshort.MainActivity
 import za.co.houtenhuiz.routemeshort.R
 import za.co.houtenhuiz.routemeshort.core.Fmt
+import za.co.houtenhuiz.routemeshort.core.target
 import za.co.houtenhuiz.routemeshort.data.Locator
 import za.co.houtenhuiz.routemeshort.data.Store
 import za.co.houtenhuiz.routemeshort.ui.tr
@@ -67,7 +68,7 @@ class NavService : Service() {
     }
 
     private fun text(s: NavState): String {
-        val name = Store.get(this).trip(s.tripId)?.stops?.firstOrNull { it.id == s.stopId }?.name.orEmpty()
+        val name = Store.get(this).trip(s.tripId)?.target(s.stopId, s.day)?.name.orEmpty()
         return if (s.arrived) tr("At {0}", name) else s.progress?.let { tr("{0}, {1} to go", name, Fmt.km(it.remaining)) } ?: tr("On the way to {0}", name)
     }
 

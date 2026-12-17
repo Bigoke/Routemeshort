@@ -7,6 +7,7 @@ import za.co.houtenhuiz.routemeshort.core.*
 /** Plain JSON so backups stay readable and older files keep loading when fields are added. */
 object Json {
     private fun JSONObject.strOr(k: String, d: String = "") = if (isNull(k)) d else optString(k, d)
+    private fun JSONObject.textOrNull(k: String) = if (isNull(k)) null else optString(k)
     private fun JSONObject.intOrNull(k: String) = if (isNull(k)) null else optInt(k)
     private fun JSONObject.longOrNull(k: String) = if (isNull(k)) null else optLong(k)
     private fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
@@ -26,6 +27,7 @@ object Json {
         put("email", s.email); put("ticks", s.ticks.arr { JSONObject().put("t", it.text).put("d", it.done) })
         put("parcels", s.parcels.arr { JSONObject().put("c", it.code).put("d", it.done) })
         put("proof", JSONArray(s.proof)); putOpt("sign", s.signature); put("signedBy", s.signedBy)
+        s.plan?.let { put("plan", JSONArray().put(it.arrive).put(it.drive).put(it.meters)) }; s.run?.let { put("run", JSONArray().put(it.drive).put(it.moving).put(it.top)) }
         s.arrivedPos?.let { put("aLat", it.lat); put("aLng", it.lng) }
     }
 
@@ -42,6 +44,7 @@ object Json {
         email = o.strOr("email"), ticks = o.optJSONArray("ticks")?.map { Tick(it.strOr("t"), it.optBoolean("d")) } ?: emptyList(),
         parcels = o.optJSONArray("parcels")?.map { Parcel(it.strOr("c"), it.optBoolean("d")) } ?: emptyList(),
         proof = strings(o.optJSONArray("proof")), signature = if (o.isNull("sign")) null else o.optString("sign"), signedBy = o.strOr("signedBy"),
+        plan = o.optJSONArray("plan")?.let { Planned(it.getLong(0), it.getDouble(1), it.getDouble(2)) }, run = o.optJSONArray("run")?.let { Run(it.getDouble(0), it.getDouble(1), it.getDouble(2)) },
         arrivedPos = if (o.has("aLat")) LatLng(o.getDouble("aLat"), o.getDouble("aLng")) else null,
     )
 
@@ -62,6 +65,7 @@ object Json {
         })
         put("optimised", JSONArray(t.optimised.toList()))
         t.repeat?.let { r -> put("repeat", JSONObject().put("e", r.every.name).put("d", JSONArray(r.days.toList())).put("n", r.nth)) }; putOpt("series", t.series)
+        putOpt("vehicle", t.vehicle); putOpt("driver", t.driver); if (t.ends.isNotEmpty()) put("ends", JSONObject().also { o -> t.ends.forEach { (k, v) -> o.put("$k", stop(v)) } })
         put("started", JSONObject().also { o -> t.startedAt.forEach { (k, v) -> o.put(k.toString(), v) } })
     }
 
@@ -76,15 +80,16 @@ object Json {
         optimised = o.optJSONArray("optimised")?.let { a -> (0 until a.length()).map { a.getLong(it) }.toSet() } ?: emptySet(),
         startedAt = o.optJSONObject("started")?.let { l -> l.keys().asSequence().associate { it.toLong() to l.getLong(it) } } ?: emptyMap(),
         repeat = o.optJSONObject("repeat")?.let { r -> Repeat(r.enum("e", Every.WEEK), r.getJSONArray("d").let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }, r.optInt("n", 1)) },
-        series = if (o.isNull("series")) null else o.optString("series"),
+        series = o.textOrNull("series"), vehicle = o.textOrNull("vehicle"), driver = o.textOrNull("driver"),
+        ends = o.optJSONObject("ends")?.let { l -> l.keys().asSequence().associate { it.toLong() to stop(l.getJSONObject(it)) } } ?: emptyMap(),
     )
 
     fun log(e: LogEntry) = JSONObject().put("id", e.id).put("at", e.startedAt).put("to", e.endedAt).put("from", e.from)
-        .put("dest", e.to).put("m", e.meters).put("trip", e.trip).put("walk", e.walking).put("biz", e.business).put("why", e.reason)
+        .put("dest", e.to).put("m", e.meters).put("trip", e.trip).put("walk", e.walking).put("biz", e.business).put("why", e.reason).putOpt("car", e.vehicle).putOpt("who", e.driver)
 
     fun log(o: JSONObject) = LogEntry(
         o.getString("id"), o.getLong("at"), o.getLong("to"), o.strOr("from"), o.strOr("dest"), o.getDouble("m"), o.strOr("trip"), o.optBoolean("walk"),
-        o.optBoolean("biz", true), o.strOr("why"),
+        o.optBoolean("biz", true), o.strOr("why"), o.textOrNull("car"), o.textOrNull("who"),
     )
 
     fun visit(v: Visit) = JSONObject().put("id", v.id).put("n", v.name).put("lat", v.pos.lat).put("lng", v.pos.lng).put("a", v.arrived).put("l", v.left).put("t", v.trip).put("note", v.note)
@@ -95,11 +100,32 @@ object Json {
         put("voice", s.voice.name); put("vibrate", s.vibrate); put("theme", s.theme.name)
         put("saOnly", s.southAfricaOnly); put("phoneLookup", s.phoneLookup); put("streetNames", s.showStreet)
         put("drivePrompt", s.drivePrompt.name); put("walkPrompt", s.walkPrompt.name); put("lang", s.lang.name); put("weather", s.weather)
-        put("litres", s.litres); put("price", s.price); put("vehicle", s.vehicle); put("reg", s.reg); putOpt("folder", s.backupFolder); put("backedUp", s.lastBackup)
-        put("odo", JSONObject().also { o -> s.odometer.forEach { (y, v) -> o.put("$y", JSONObject().putOpt("o", v.open).putOpt("c", v.close)) } })
+        put("vehicles", s.vehicles.arr { vehicle(it) }); put("drivers", s.drivers.arr { driver(it) }); putOpt("mainVehicle", s.mainVehicle); putOpt("mainDriver", s.mainDriver); putOpt("folder", s.backupFolder); put("backedUp", s.lastBackup)
         put("fields", JSONArray(s.fields.map { it.name })); put("customNames", JSONArray(s.customNames))
         s.home?.let { put("home", place(it)) }
     }
+
+    fun vehicle(v: Vehicle) = JSONObject().put("id", v.id).put("name", v.name).put("make", v.make).put("model", v.model).put("year", v.year).put("reg", v.reg).put("vin", v.vin)
+        .put("fuel", v.fuel.name).put("litres", v.litres).put("price", v.price).put("owner", v.owner.name).put("value", v.value).putOpt("from", v.usedFrom).putOpt("until", v.usedUntil)
+        .put("paysFuel", v.paysFuel).put("paysUpkeep", v.paysUpkeep)
+        .put("odo", JSONObject().also { o -> v.odometer.forEach { (y, x) -> o.put("$y", JSONObject().putOpt("o", x.open).putOpt("c", x.close)) } })
+
+    fun vehicle(o: JSONObject) = Vehicle(
+        o.getString("id"), o.strOr("name"), o.strOr("make"), o.strOr("model"), o.strOr("year"), o.strOr("reg"), o.strOr("vin"), o.enum("fuel", Fuel.PETROL),
+        o.optDouble("litres", 0.0), o.optDouble("price", 0.0), o.enum("owner", Owner.OWNED), o.optDouble("value", 0.0), o.longOrNull("from"), o.longOrNull("until"),
+        o.optBoolean("paysFuel", true), o.optBoolean("paysUpkeep", true), readings(o),
+    )
+
+    private fun readings(o: JSONObject) = o.optJSONObject("odo")?.let { x -> x.keys().asSequence().associate { y -> y.toInt() to x.getJSONObject(y).let { v -> Odometer(if (v.has("o")) v.getDouble("o") else null, if (v.has("c")) v.getDouble("c") else null) } } } ?: emptyMap()
+
+    /** Up to version 1.1 there was one vehicle, kept between the settings. */
+    private fun oldVehicle(o: JSONObject): List<Vehicle> {
+        val v = Vehicle("v1", make = o.strOr("vehicle"), reg = o.strOr("reg"), litres = o.optDouble("litres", 0.0), price = o.optDouble("price", 0.0), odometer = readings(o))
+        return if (v == Vehicle("v1")) emptyList() else listOf(v)
+    }
+
+    fun driver(d: Driver) = JSONObject().put("id", d.id).put("name", d.name).put("staff", d.staff).put("phone", d.phone).put("licence", d.licence).putOpt("until", d.licenceUntil).put("tax", d.taxRef)
+    fun driver(o: JSONObject) = Driver(o.getString("id"), o.strOr("name"), o.strOr("staff"), o.strOr("phone"), o.strOr("licence"), o.longOrNull("until"), o.strOr("tax"))
 
     private fun strings(a: JSONArray?) = a?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
 
@@ -117,9 +143,9 @@ object Json {
             phoneLookup = o.optBoolean("phoneLookup", true), showStreet = o.optBoolean("streetNames", true),
             // Version 1.0 had one sound switch and a voice that could be off
             drivePrompt = o.enum("drivePrompt", old(o)), walkPrompt = o.enum("walkPrompt", old(o)), lang = o.enum("lang", d.lang), weather = o.optBoolean("weather", true),
-            litres = o.optDouble("litres", 0.0), price = o.optDouble("price", 0.0), vehicle = o.strOr("vehicle"), reg = o.strOr("reg"),
+            vehicles = o.optJSONArray("vehicles")?.map { vehicle(it) } ?: oldVehicle(o), drivers = o.optJSONArray("drivers")?.map { driver(it) } ?: emptyList(),
+            mainVehicle = o.textOrNull("mainVehicle"), mainDriver = o.textOrNull("mainDriver"),
             backupFolder = if (o.isNull("folder")) null else o.optString("folder"), lastBackup = o.optLong("backedUp"),
-            odometer = o.optJSONObject("odo")?.let { x -> x.keys().asSequence().associate { y -> y.toInt() to x.getJSONObject(y).let { v -> Odometer(if (v.has("o")) v.getDouble("o") else null, if (v.has("c")) v.getDouble("c") else null) } } } ?: emptyMap(),
             fields = strings(o.optJSONArray("fields")).mapNotNull { n -> Field.entries.firstOrNull { it.name == n } }.toSet(),
             customNames = strings(o.optJSONArray("customNames")), home = o.optJSONObject("home")?.let { place(it) },
         )

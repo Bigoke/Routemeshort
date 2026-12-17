@@ -39,12 +39,11 @@ data class Settings(
     val showStreet: Boolean = true,
     val lang: AppLang = AppLang.ENGLISH,
     val weather: Boolean = true,
-    /** Litres per 100 km and the price of a litre; 0 hides the cost. */
-    val litres: Double = 0.0,
-    val price: Double = 0.0,
-    val vehicle: String = "",
-    val reg: String = "",
-    val odometer: Map<Int, Odometer> = emptyMap(),
+    val vehicles: List<Vehicle> = emptyList(),
+    val drivers: List<Driver> = emptyList(),
+    /** The ones used unless a route says otherwise. */
+    val mainVehicle: String? = null,
+    val mainDriver: String? = null,
     val backupFolder: String? = null,
     val lastBackup: Long = 0,
     val fields: Set<Field> = emptySet(),
@@ -52,13 +51,19 @@ data class Settings(
     val home: Place? = null,
 ) {
     fun prompt(walking: Boolean) = if (walking) walkPrompt else drivePrompt
-    fun fuelCost(meters: Double): Double? = if (litres > 0 && price > 0) meters / 100_000 * litres * price else null
+    val car get() = vehicles.firstOrNull { it.id == mainVehicle } ?: vehicles.firstOrNull()
+    val me get() = drivers.firstOrNull { it.id == mainDriver } ?: drivers.firstOrNull()
+    fun car(t: Trip) = if (t.mode == TravelMode.WALK) null else vehicles.firstOrNull { it.id == t.vehicle } ?: car
+    fun driver(t: Trip) = drivers.firstOrNull { it.id == t.driver } ?: me
+    /** Drives logged before there were several vehicles belong to the first one. */
+    fun carOf(e: LogEntry) = e.vehicle ?: vehicles.firstOrNull()?.id
 }
 
 data class LogEntry(
     val id: String = newId(), val startedAt: Long, val endedAt: Long,
     val from: String, val to: String, val meters: Double, val trip: String, val walking: Boolean = false,
     val business: Boolean = true, val reason: String = "",
+    val vehicle: String? = null, val driver: String? = null,
 )
 
 data class SavedRoute(val ids: List<String>, val legs: List<RouteLeg>)
@@ -142,6 +147,15 @@ class Store private constructor(private val context: Context) {
     var driving: Pair<String, Long>?
         get() = runCatching { JSONObject(File(dir, "driving.json").readText()).let { it.getString("trip") to it.getLong("day") } }.getOrNull()
         set(v) { File(dir, "driving.json").let { f -> if (v == null) f.delete() else f.writeText(JSONObject().put("trip", v.first).put("day", v.second).toString()) } }
+
+    /** The drive in progress, so its kilometres and time survive when Android closes the app. */
+    data class Leg(val trip: String, val day: Long, val stop: String, val meters: Double, val run: Run)
+    var leg: Leg?
+        get() = runCatching { JSONObject(File(dir, "leg.json").readText()).let { Leg(it.getString("trip"), it.getLong("day"), it.getString("stop"), it.getDouble("m"), Run(it.getDouble("d"), it.getDouble("v"), it.getDouble("t"))) } }.getOrNull()
+        set(v) { File(dir, "leg.json").let { f -> if (v == null) f.delete() else f.writeText(JSONObject().put("trip", v.trip).put("day", v.day).put("stop", v.stop).put("m", v.meters).put("d", v.run.drive).put("v", v.run.moving).put("t", v.run.top).toString()) } }
+
+    fun editVehicle(id: String, f: (Vehicle) -> Vehicle) = editSettings { s -> s.copy(vehicles = s.vehicles.map { if (it.id == id) f(it) else it }) }
+    fun editDriver(id: String, f: (Driver) -> Driver) = editSettings { s -> s.copy(drivers = s.drivers.map { if (it.id == id) f(it) else it }) }
 
     fun putLog(e: LogEntry) { _log.update { l -> if (l.any { it.id == e.id }) l.map { if (it.id == e.id) e else it } else l + e }; saveLog() }
     fun addLog(e: LogEntry) { _log.update { it + e }; saveLog() }

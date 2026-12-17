@@ -40,7 +40,7 @@ object Repeats {
             if (last.date >= today.toEpochDay()) continue
             val d = r.next(maxOf(LocalDate.ofEpochDay(last.date), today.minusDays(1))) ?: continue
             val stops = last.stops.map { it.fresh().copy(date = null) }
-            out += last.copy(id = newId(), name = last.name, date = d.toEpochDay(), stops = stops, legs = emptyMap(), optimised = emptySet(), startedAt = emptyMap())
+            out += last.copy(id = newId(), name = last.name, date = d.toEpochDay(), stops = stops, legs = emptyMap(), optimised = emptySet(), startedAt = emptyMap(), ends = emptyMap())
         }
         return out
     }
