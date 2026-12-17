@@ -1,0 +1,8 @@
+
+za.co.houtenhuiz.routemeshort.MapTest:.
+
+Time: 70.584
+
+OK (1 test)
+
+
