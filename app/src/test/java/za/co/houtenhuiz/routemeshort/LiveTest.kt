@@ -1,0 +1,44 @@
+package za.co.houtenhuiz.routemeshort
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import za.co.houtenhuiz.routemeshort.core.*
+import za.co.houtenhuiz.routemeshort.data.*
+import java.net.URLEncoder
+
+/** A handful of requests to the real services. Only runs when LIVE=1. */
+class LiveTest {
+    private val pts = listOf(LatLng(-29.1170, 26.2230), LatLng(-29.1080, 26.1890), LatLng(-29.0940, 26.2300), LatLng(-29.1500, 26.2100))
+
+    @Test fun routingWorks() { runBlocking {
+        assumeTrue(System.getenv("LIVE") == "1")
+        for (walk in listOf(false, true)) {
+            val (s, m) = OsrmRouter.table(pts, walk) {}
+            println("LIVE table walk=$walk ${s.map { it.toList() }} ${m[0].toList()}")
+            assertTrue(s[0][1] > 60 && m[0][1] > 1000)
+            val legs = OsrmRouter.route(pts, walk)
+            assertEquals(3, legs.size)
+            legs.forEach { l -> println("LIVE leg ${l.meters} m ${l.seconds} s: " + l.steps.joinToString { "${it.turn}${if (it.exit > 0) "#${it.exit}" else ""} ${it.street} ${it.meters.toInt()}" }) }
+            // Follow the whole first leg through the navigation engine
+            val l = legs[0]; val e = NavEngine(l, walk); var t = 0L; val alerts = ArrayList<String>(); var arrived = false
+            for (i in 1 until l.points.size) for (k in 0..4) {
+                val a = l.points[i - 1]; val b = l.points[i]
+                val p = e.update(LatLng(a.lat + (b.lat - a.lat) * k / 5, a.lng + (b.lng - a.lng) * k / 5), 6.0, if (walk) 1.3 else 13.0, t); t += 1000
+                assertFalse(p.offRoute); p.alerts.forEach { alerts += "$it ${p.turn}" }; arrived = arrived || p.arrived
+            }
+            println("LIVE alerts $alerts"); assertTrue(arrived)
+        }
+    } }
+
+    @Test fun searchWorks() { runBlocking {
+        assumeTrue(System.getenv("LIVE") == "1")
+        for (q in listOf("Loch Logan Waterfront", "Nelson Mandela Drive Bloemfontein", "12 Church Street Bloemfontein", "Universitas Hospital", "President Brand Street")) {
+            val url = "https://photon.komoot.io/api/?limit=8&lang=en&q=" + URLEncoder.encode(q, "UTF-8") + "&lat=-29.1170&lon=26.2230&bbox=16.3,-35.0,33.0,-22.0"
+            val hits = Geocoding.parse(Http.get(url), PlaceParser.houseNumber(q), true)
+            println("LIVE $q -> " + hits.take(4).joinToString(" | ") { "${it.name}, ${it.address}${if (it.approx) " (approx)" else ""}" })
+            assertTrue(q, hits.isNotEmpty()); Thread.sleep(500)
+        }
+    } }
+}

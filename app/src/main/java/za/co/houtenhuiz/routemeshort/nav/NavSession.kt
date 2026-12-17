@@ -1,0 +1,191 @@
+package za.co.houtenhuiz.routemeshort.nav
+
+import android.content.Context
+import android.content.Intent
+import android.location.Location
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import za.co.houtenhuiz.routemeshort.core.*
+import za.co.houtenhuiz.routemeshort.data.*
+import java.time.LocalDate
+import java.time.ZoneId
+
+data class NavState(
+    val tripId: String,
+    val day: Long,
+    val stopId: String,
+    val walking: Boolean,
+    val number: Int,
+    val count: Int,
+    val progress: NavProgress? = null,
+    val leg: RouteLeg? = null,
+    val pos: LatLng? = null,
+    val bearing: Float = 0f,
+    val arriveAt: Long? = null,
+    val arrived: Boolean = false,
+    val offline: Boolean = false,
+    val late: String? = null,
+)
+
+/** The trip being driven right now. Lives outside the screen so it carries on with the display off. */
+object NavSession {
+    private val _state = MutableStateFlow<NavState?>(null)
+    val state: StateFlow<NavState?> = _state
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var app: Context
+    private lateinit var store: Store
+    private lateinit var routing: Routing
+    private var sounds: Sounds? = null
+    private var engine: NavEngine? = null
+    private var job: Job? = null
+    private var last: Location? = null
+    private var driven = 0.0
+    private var legStart = 0L
+    private var fromName = ""
+    private var lastRoute = 0L
+    private val lateTold = HashSet<String>()
+
+    fun dayStart(day: Long): Long = LocalDate.ofEpochDay(day).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    fun start(c: Context, tripId: String, day: Long) {
+        app = c.applicationContext; store = Store.get(app); routing = Routing { store.settings.value }
+        val t = store.trip(tripId) ?: return
+        sounds?.close(); sounds = Sounds(app) { store.settings.value }
+        lateTold.clear(); last = null
+        if (t.startedAt[day] == null) store.editTrip(tripId) { it.copy(startedAt = it.startedAt + (day to System.currentTimeMillis())) }
+        val done = t.stopsOn(day).lastOrNull { it.departedAt != null }
+        fromName = done?.name ?: t.start?.name ?: "Start"
+        if (next(tripId, day)) ContextCompat.startForegroundService(app, Intent(app, NavService::class.java))
+    }
+
+    /** Moves on to the next open stop. Returns false when the day is finished. */
+    private fun next(tripId: String, day: Long): Boolean {
+        val t = store.trip(tripId) ?: return false
+        val list = t.stopsOn(day).filter { !it.leftOut }
+        val s = list.firstOrNull { !it.closed }
+        job?.cancel(); engine = null; driven = 0.0; legStart = System.currentTimeMillis(); lastRoute = 0
+        if (s == null) { stop(); return false }
+        _state.value = NavState(tripId, day, s.id, t.mode == TravelMode.WALK, list.indexOf(s) + 1, list.size, pos = last?.let { LatLng(it.latitude, it.longitude) }, arrived = s.arrivedAt != null)
+        last?.let { if (s.arrivedAt == null) reroute(LatLng(it.latitude, it.longitude)) }
+        return true
+    }
+
+    fun onLocation(l: Location) {
+        val st = _state.value ?: return
+        val p = LatLng(l.latitude, l.longitude)
+        val prev = last
+        if (prev != null && l.accuracy < 40) {
+            val d = prev.distanceTo(l)
+            // Ignore jitter while standing still and jumps after losing the signal in a garage or tunnel
+            if (d > 8 && d < 5000) { driven += d; last = l }
+        } else if (l.accuracy < 60 || prev == null) last = l
+        if (st.arrived) { _state.update { it?.copy(pos = p) }; return }
+        val e = engine
+        if (e == null) {
+            _state.update { it?.copy(pos = p) }
+            if (job?.isActive != true && System.currentTimeMillis() - lastRoute > 8000) reroute(p)
+            return
+        }
+        val g = e.update(p, l.accuracy.toDouble(), if (l.hasSpeed()) l.speed.toDouble() else 0.0, System.currentTimeMillis())
+        g.alerts.forEach { sounds?.alert(it, g) }
+        val sec = g.remainingSec * traffic(st.day).at((System.currentTimeMillis() - dayStart(LocalDate.now().toEpochDay())) / 1000.0)
+        val eta = System.currentTimeMillis() + (sec * 1000).toLong()
+        _state.update { it?.copy(progress = g, pos = p, bearing = if (l.hasBearing()) l.bearing else it.bearing, arriveAt = eta, late = checkLate(st, sec)) }
+        if (g.arrived) arrive()
+        else if (g.offRoute && job?.isActive != true && System.currentTimeMillis() - lastRoute > 8000) { sounds?.offRoute(); reroute(p) }
+    }
+
+    private fun traffic(day: Long): Traffic {
+        val s = store.settings.value; val t = _state.value
+        if (t?.walking == true) return Traffic.NONE
+        return Traffic(s.basePercent, s.peakPercent, LocalDate.ofEpochDay(day).dayOfWeek.value <= 5)
+    }
+
+    private fun checkLate(st: NavState, legSec: Double): String? {
+        val t = store.trip(st.tripId) ?: return null
+        val start = dayStart(st.day)
+        val d = Timeline.build(t, st.day, traffic(st.day), start, (System.currentTimeMillis() - start) / 1000.0, legSec)
+        val r = d.rows.firstOrNull { !it.stop.closed && it.stop.arrivedAt == null && it.late > 60 } ?: return null
+        if (lateTold.add(r.stop.id)) sounds?.late()
+        return "${Fmt.duration(r.late)} late for ${r.stop.name}"
+    }
+
+    private fun reroute(from: LatLng) {
+        val st = _state.value ?: return
+        val t = store.trip(st.tripId) ?: return
+        val s = t.stops.firstOrNull { it.id == st.stopId } ?: return
+        lastRoute = System.currentTimeMillis()
+        job = scope.launch {
+            val live = withContext(Dispatchers.IO) { routing.route(listOf(from, s.pos), st.walking)?.firstOrNull() }
+            val leg = live ?: withContext(Dispatchers.IO) { savedLeg(st, from) }
+            if (leg == null || leg.points.size < 2) {
+                _state.update { if (it?.stopId == st.stopId) it.copy(offline = true, progress = null, leg = null, arriveAt = null) else it }
+                engine = null
+                return@launch
+            }
+            if (_state.value?.stopId != st.stopId) return@launch
+            // Keep a working route instead of swapping it for an old one
+            if (live == null && engine != null) return@launch
+            engine = NavEngine(leg, st.walking)
+            _state.update { it?.copy(leg = leg, offline = live == null) }
+            last?.let { onLocation(it) }
+        }
+    }
+
+    /** The leg stored when the route was planned, if we are close enough to join it. */
+    private fun savedLeg(st: NavState, from: LatLng): RouteLeg? {
+        val r = store.route(st.tripId, st.day) ?: return null
+        val i = r.ids.indexOf(st.stopId); if (i < 1) return null
+        val leg = r.legs.getOrNull(i - 1) ?: return null
+        return leg.takeIf { l -> l.points.any { Geo.distance(it, from) < 150 } }
+    }
+
+    private fun editStop(f: (Stop) -> Stop) {
+        val st = _state.value ?: return
+        store.editTrip(st.tripId) { t -> t.copy(stops = t.stops.map { if (it.id == st.stopId) f(it) else it }) }
+    }
+
+    fun arrive() {
+        val st = _state.value ?: return
+        if (st.arrived) return
+        val t = store.trip(st.tripId); val s = t?.stops?.firstOrNull { it.id == st.stopId }
+        val now = System.currentTimeMillis()
+        editStop { it.copy(arrivedAt = now, drivenMeters = driven) }
+        if (s != null && driven > 50) store.addLog(LogEntry(startedAt = legStart, endedAt = now, from = fromName, to = s.name, meters = driven, trip = t.name, walking = st.walking))
+        if (s != null) fromName = s.name
+        _state.update { it?.copy(arrived = true) }
+    }
+
+    /** Finished at this stop: record the time and go to the next one. */
+    fun done() {
+        val st = _state.value ?: return
+        arrive()
+        editStop { it.copy(departedAt = System.currentTimeMillis()) }
+        next(st.tripId, st.day)
+    }
+
+    fun skip() {
+        val st = _state.value ?: return
+        editStop { it.copy(skipped = true) }
+        next(st.tripId, st.day)
+    }
+
+    /** Plans were changed while driving: follow the new order. */
+    fun refresh(force: Boolean = false) {
+        val st = _state.value ?: return
+        val open = store.trip(st.tripId)?.stopsOn(st.day)?.filter { !it.leftOut } ?: return
+        if (force) { next(st.tripId, st.day); return }
+        if (st.arrived) return
+        val s = open.firstOrNull { !it.closed }
+        // Same next stop: keep the route that is already running, only the counter can change
+        if (s?.id == st.stopId) _state.update { it?.copy(number = open.indexOf(s) + 1, count = open.size) } else { val d = driven; val t0 = legStart; if (next(st.tripId, st.day)) { driven = d; legStart = t0 } }
+    }
+
+    fun stop() {
+        job?.cancel(); engine = null; sounds?.close(); sounds = null; _state.value = null; last = null
+        if (::app.isInitialized) app.stopService(Intent(app, NavService::class.java))
+    }
+}

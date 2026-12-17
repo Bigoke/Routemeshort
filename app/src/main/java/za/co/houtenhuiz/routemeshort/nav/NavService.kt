@@ -1,0 +1,78 @@
+package za.co.houtenhuiz.routemeshort.nav
+
+import android.annotation.SuppressLint
+import android.app.*
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import com.google.android.gms.location.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import za.co.houtenhuiz.routemeshort.MainActivity
+import za.co.houtenhuiz.routemeshort.R
+import za.co.houtenhuiz.routemeshort.core.Fmt
+import za.co.houtenhuiz.routemeshort.data.Locator
+import za.co.houtenhuiz.routemeshort.data.Store
+
+/** Keeps GPS and sounds going while the screen is off. */
+class NavService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var wake: PowerManager.WakeLock? = null
+    private val client by lazy { LocationServices.getFusedLocationProviderClient(this) }
+    private val callback = object : LocationCallback() {
+        override fun onLocationResult(r: LocationResult) { r.lastLocation?.let { NavSession.onLocation(it) } }
+    }
+
+    override fun onBind(i: Intent?): IBinder? = null
+
+    @SuppressLint("MissingPermission", "WakelockTimeout")
+    override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CH, "Navigation", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) }
+        )
+        try {
+            ServiceCompat.startForeground(this, 1, note("Finding your position"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } catch (e: Exception) { NavSession.stop(); stopSelf(); return START_NOT_STICKY }
+        if (NavSession.state.value == null || !Locator.allowed(this)) { stopSelf(); return START_NOT_STICKY }
+        if (wake == null) {
+            wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RouteMeShort:nav").apply { acquire() }
+            client.requestLocationUpdates(
+                LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000).setMinUpdateIntervalMillis(800).setWaitForAccurateLocation(false).build(),
+                callback, Looper.getMainLooper(),
+            )
+            scope.launch {
+                NavSession.state.map { s -> s?.let { text(it) } }.distinctUntilChanged().collect { t ->
+                    if (t == null) stopSelf() else getSystemService(NotificationManager::class.java).notify(1, note(t))
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun text(s: NavState): String {
+        val name = Store.get(this).trip(s.tripId)?.stops?.firstOrNull { it.id == s.stopId }?.name.orEmpty()
+        return if (s.arrived) "At $name" else s.progress?.let { "$name, ${Fmt.km(it.remaining)} to go" } ?: "On the way to $name"
+    }
+
+    private fun note(text: String): Notification = NotificationCompat.Builder(this, CH)
+        .setSmallIcon(R.drawable.ic_nav).setContentTitle("Route Me Short").setContentText(text)
+        .setOngoing(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE))
+        .build()
+
+    override fun onTaskRemoved(i: Intent?) {}
+
+    override fun onDestroy() {
+        client.removeLocationUpdates(callback)
+        wake?.let { if (it.isHeld) it.release() }
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private companion object { const val CH = "nav" }
+}
