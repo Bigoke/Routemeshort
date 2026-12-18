@@ -71,7 +71,7 @@ fun ReportScreen(vm: AppViewModel, at: Screen.ReportView) {
             Group { WhoAndWhat(vm, t.mode, t.vehicle, t.driver, true, {}, { v -> vm.editTrip(t.id, false) { it.copy(vehicle = v) } }, { v -> vm.editTrip(t.id, false) { it.copy(driver = v) } }) }
             Label("Stop by stop")
             r.legs.forEachIndexed { i, l ->
-                Surface(Modifier.fillMaxWidth().padding(16.dp, 4.dp), MaterialTheme.shapes.large, c.surfaceContainer) {
+                Surface(Modifier.fillMaxWidth().padding(16.dp, 4.dp), MaterialTheme.shapes.large, c.surfaceContainer, border = Hairline()) {
                     Column(Modifier.padding(18.dp, 14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Raw(if (l.end) tr("Back at {0}", l.stop.name) else "${l.number}. ${l.stop.name}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

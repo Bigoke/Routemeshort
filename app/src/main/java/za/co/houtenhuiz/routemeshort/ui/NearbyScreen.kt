@@ -48,7 +48,7 @@ fun NearbyScreen(vm: AppViewModel, s: Screen.NearbyView) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Kind.entries.forEach { k ->
                     val on = k == kind
-                    Surface({ kind = k }, shape = RoundedCornerShape(14.dp), color = if (on) c.primary else c.surfaceContainer, contentColor = if (on) c.onPrimary else c.onSurface) {
+                    Surface({ kind = k }, shape = RoundedCornerShape(14.dp), color = if (on) c.primary else c.surfaceContainer, contentColor = if (on) c.onPrimary else c.onSurface, border = if (on) null else Hairline()) {
                         Row(Modifier.padding(14.dp, 11.dp), verticalAlignment = Alignment.CenterVertically) { Icon(icon(k), null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(k.label, style = MaterialTheme.typography.titleSmall) }
                     }
                 }

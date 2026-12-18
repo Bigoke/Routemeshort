@@ -161,7 +161,7 @@ fun MonthScreen(vm: AppViewModel) {
                 Label(head)
                 val most = l.maxOf { it.second.meters }.coerceAtLeast(1.0)
                 l.forEach { (n, r) ->
-                    Surface(Modifier.fillMaxWidth().padding(16.dp, 4.dp), MaterialTheme.shapes.large, c.surfaceContainer) {
+                    Surface(Modifier.fillMaxWidth().padding(16.dp, 4.dp), MaterialTheme.shapes.large, c.surfaceContainer, border = Hairline()) {
                         Column(Modifier.padding(18.dp, 14.dp)) {
                             Row { Raw(n, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); Raw(Fmt.km(r.meters), style = TimeStyle) }
                             Box(Modifier.padding(vertical = 8.dp).fillMaxWidth((r.meters / most).toFloat().coerceIn(0.02f, 1f)).height(8.dp).background(c.primary, RoundedCornerShape(4.dp)))
@@ -308,7 +308,7 @@ fun CheckScreen(vm: AppViewModel, id: String) {
             Label("Fuel in the tank"); Choice(listOf(0 to "Empty", 2 to "1/4", 4 to "1/2", 6 to "3/4", 8 to "Full"), k.fuel) { x -> set { it.copy(fuel = x) } }
             Spacer(Modifier.height(10.dp))
             k.items.forEach { t ->
-                Surface(Modifier.fillMaxWidth().padding(16.dp, 4.dp), MaterialTheme.shapes.large, c.surfaceContainer) {
+                Surface(Modifier.fillMaxWidth().padding(16.dp, 4.dp), MaterialTheme.shapes.large, c.surfaceContainer, border = Hairline()) {
                     Column(Modifier.padding(vertical = 6.dp)) {
                         Row(Modifier.padding(start = 18.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(t.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
