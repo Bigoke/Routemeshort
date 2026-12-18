@@ -40,8 +40,6 @@ class WeatherService {
 }
 
 enum class Kind(val label: String, val filters: List<String>, val tags: List<String>) {
-    constructor(label: String, filter: String, tags: List<String>) : this(label, listOf(filter), tags)
-    val filter get() = filters.first()
 
     FUEL("Fuel", "[amenity=fuel]", listOf("amenity:fuel")),
     FOOD("Food", "[amenity~\"^(restaurant|fast_food|cafe)$\"]", listOf("amenity:restaurant", "amenity:fast_food", "amenity:cafe")),
@@ -52,7 +50,10 @@ enum class Kind(val label: String, val filters: List<String>, val tags: List<Str
         listOf("tourism:attraction", "tourism:museum", "tourism:gallery", "tourism:zoo", "tourism:theme_park", "tourism:viewpoint", "amenity:cinema", "amenity:theatre", "historic:castle", "historic:monument")),
     TRANSIT("Transport", listOf("[railway~\"^(station|halt)$\"]", "[aeroway=aerodrome][iata]", "[amenity~\"^(bus_station|ferry_terminal|taxi)$\"]", "[highway=bus_stop][name]", "[railway=tram_stop]"),
         listOf("railway:station", "railway:halt", "aeroway:aerodrome", "amenity:bus_station", "amenity:ferry_terminal", "highway:bus_stop", "railway:tram_stop")),
-    HELP("Help", "[amenity~\"^(hospital|clinic|doctors|pharmacy|police)$\"]", listOf("amenity:hospital", "amenity:clinic", "amenity:doctors", "amenity:pharmacy", "amenity:police")),
+    HELP("Help", "[amenity~\"^(hospital|clinic|doctors|pharmacy|police)$\"]", listOf("amenity:hospital", "amenity:clinic", "amenity:doctors", "amenity:pharmacy", "amenity:police")),;
+
+    constructor(label: String, filter: String, tags: List<String>) : this(label, listOf(filter), tags)
+    val filter get() = filters.first()
 }
 
 data class Spot(val name: String, val type: String, val address: String, val phone: String, val hours: String, val web: String, val pos: LatLng, val meters: Double)
