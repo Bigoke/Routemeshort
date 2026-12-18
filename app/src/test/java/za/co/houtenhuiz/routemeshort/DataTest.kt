@@ -19,7 +19,8 @@ class DataTest {
         // A phone that had the voice on in version 1.0 keeps it, next to the sounds
         assertEquals(Prompt.BOTH, Json.settings(JSONObject("""{"voice":"ENGLISH","sound":true}""")).drivePrompt); assertEquals(Prompt.SILENT, Json.settings(JSONObject("""{"voice":"OFF","sound":false}""")).walkPrompt)
         assertEquals(x, Json.settings(JSONObject(Json.settings(x).toString())))
-        assertEquals(Settings(), Json.settings(JSONObject()))
+        // A settings file from before the welcome screen means the app is already in use
+        assertEquals(Settings(welcomed = true), Json.settings(JSONObject())); assertFalse(Json.settings(Json.settings(Settings())).welcomed)
     }
 
     @Test fun oldVehicleDetailsMoveAlong() {
