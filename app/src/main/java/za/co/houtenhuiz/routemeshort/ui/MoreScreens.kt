@@ -22,6 +22,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,13 +70,22 @@ fun SettingsScreen(vm: AppViewModel) {
     // Android wants these one after the other: first the sensors, then "all the time" on its own screen
     val always = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (za.co.houtenhuiz.routemeshort.sys.Detect.allowed(context)) { set { it.copy(detect = true) }; za.co.houtenhuiz.routemeshort.sys.Detect.sync(context) } else vm.message = "To notice drives, location must be allowed all the time, and physical activity too. You can change this in the phone's app settings." }
     val sensors = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (android.os.Build.VERSION.SDK_INT >= 29) always.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) else { set { it.copy(detect = true) }; za.co.houtenhuiz.routemeshort.sys.Detect.sync(context) } }
-    Page("Settings", null) { pad ->
+    Page("You", null) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            Group(Modifier.padding(bottom = 18.dp)) {
+            Profile(vm, s)
+            Label("Your vehicles and business")
+            Group {
+                Line(Icons.Rounded.DirectionsCar, "Vehicles", s.vehicles.joinToString(", ") { it.title }.ifBlank { tr("SARS details, fuel cost and odometer") }, onClick = { vm.open(Screen.Vehicles) })
+                Line(Icons.Rounded.Person, "Drivers", s.drivers.joinToString(", ") { it.name }.ifBlank { tr("Shown on reports and logbooks") }, onClick = { vm.open(Screen.Drivers) })
+                Line(Icons.Rounded.Business, "Your business", s.business.name.ifBlank { tr("Details and rates for invoices") }, onClick = { vm.open(Screen.BusinessView) })
+                Line(Icons.Rounded.Bookmarks, "Saved places", "Clients and places you use often", onClick = { vm.open(Screen.PlacesView) })
+            }
+            Label("Get started")
+            Group {
                 Line(Icons.Rounded.AutoFixHigh, "Setup wizard", "Go through the first steps again", onClick = { vm.startSetup() })
                 Line(Icons.Rounded.BatteryChargingFull, "Run with the screen off", if (KeepAlive.on(context)) "Allowed" else "Not allowed yet: navigation may stop when the screen is off", onClick = { KeepAlive.ask(context) })
             }
-            Label("Language", Modifier.offset(y = (-8).dp))
+            Label("Language")
             Group { Choice(listOf(AppLang.ENGLISH to "English", AppLang.AFRIKAANS to "Afrikaans"), s.lang) { v -> set { it.copy(lang = v, voice = if (v == AppLang.AFRIKAANS) Voice.AFRIKAANS else Voice.ENGLISH) } } }
             Label("Navigation prompts")
             Group {
@@ -98,16 +109,13 @@ fun SettingsScreen(vm: AppViewModel) {
                 Line(Icons.Rounded.Timelapse, "In weekday peak hours", "06:30 to 08:30 and 16:00 to 18:00") { Stepper(s.peakPercent, 5, 0..200, { "$it%" }) { v -> set { it.copy(peakPercent = v) } } }
                 Toggle(Icons.Rounded.Thunderstorm, "Weather and warnings", "Forecast by Open-Meteo", s.weather) { v -> set { it.copy(weather = v) } }
             }
-            Label("Vehicles and drivers")
+            Label("On the road")
             Group {
-                Line(Icons.Rounded.DirectionsCar, "Vehicles", s.vehicles.joinToString(", ") { it.title }.ifBlank { tr("SARS details, fuel cost and odometer") }, onClick = { vm.open(Screen.Vehicles) })
-                Line(Icons.Rounded.Person, "Drivers", s.drivers.joinToString(", ") { it.name }.ifBlank { tr("Shown on reports and logbooks") }, onClick = { vm.open(Screen.Drivers) })
                 Toggle(Icons.Rounded.Checklist, "Vehicle check before driving", "Asked before the first drive of the day", s.checkFirst) { v -> set { it.copy(checkFirst = v) } }
                 Toggle(Icons.Rounded.DirectionsCar, "Notice forgotten drives", "Records a drive when you forget to start navigation. You choose business or private afterwards.", s.detect) { v -> if (v) ask = "detect" else { set { it.copy(detect = false) }; za.co.houtenhuiz.routemeshort.sys.Detect.sync(context) } }
             }
             Label("Clients")
             Group {
-                Line(Icons.Rounded.Business, "Your business", s.business.name.ifBlank { tr("Details and rates for invoices") }, onClick = { vm.open(Screen.BusinessView) })
                 Line(Icons.AutoMirrored.Rounded.Send, "Tell the next client", "Offered when you leave a stop, and when you stand still while running late")
                 Choice(listOf(Tell.WHATSAPP to "WhatsApp", Tell.SMS to "SMS", Tell.OFF to "Off"), s.tell) { v -> set { it.copy(tell = v) } }
             }
@@ -147,6 +155,25 @@ fun SettingsScreen(vm: AppViewModel) {
     }
 }
 
+/** Who is using the app, at the top of the You tab. */
+@Composable
+private fun Profile(vm: AppViewModel, s: Settings) {
+    val c = MaterialTheme.colorScheme; val me = s.me
+    val name = me?.name?.takeIf { it.isNotBlank() }
+    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(SignFill).clickable { if (me != null) vm.open(Screen.DriverView(me.id)) else vm.startSetup() }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(58.dp).background(Color.White.copy(alpha = 0.16f), CircleShape), Alignment.Center) {
+            if (name != null) Raw(name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }, color = Color.White, style = MaterialTheme.typography.titleLarge)
+            else Icon(Icons.Rounded.Person, null, tint = Color.White)
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            if (name != null) Raw(name, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) else Text("Set up your profile", color = Color.White, style = MaterialTheme.typography.titleLarge)
+            Raw(listOfNotNull(s.business.name.takeIf { it.isNotBlank() }, s.car?.title).joinToString("\u2002·\u2002").ifBlank { tr("Your name, vehicle and business") }, color = Color(0xFFBFE6D6), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
+    }
+}
+
 internal fun num(d: Double?) = if (d == null || d == 0.0) "" else if (d % 1 == 0.0) "%.0f".format(Locale.US, d) else "%.2f".format(Locale.US, d).trimEnd('0')
 internal fun dec(s: String) = s.replace(" ", "").replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 }
 
@@ -173,7 +200,7 @@ fun LogScreen(vm: AppViewModel) {
     val rows = mine.map { Drive(day(it), it.from, it.to, it.meters / 1000, it.business, it.reason, s.drivers.firstOrNull { d -> d.id == it.driver }?.name.orEmpty()) }
     val o = car?.odometer?.get(year) ?: Odometer(); val sum = Logbook.summary(rows, o)
     val claim = car?.let { CostScale.claim(year, it, sum.business, sum.total, today) }; val payer = s.drivers.firstOrNull { d -> mine.mapNotNull { it.driver }.distinct().singleOrNull() == d.id } ?: s.me
-    Page("Logbook", null, actions = {
+    Page("Records", null, actions = {
         Box { TextButton({ pick = true }) { Raw(tr("Tax year {0}", year)); Icon(Icons.Rounded.ArrowDropDown, null) }; DropdownMenu(pick, { pick = false }) { years.forEach { y -> DropdownMenuItem({ Raw(tr("Tax year {0}", y)) }, { year = y; pick = false }) } } }
     }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(bottom = 32.dp)) {

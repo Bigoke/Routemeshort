@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -54,43 +55,60 @@ fun Raw(
     textAlign: TextAlign? = null, lineHeight: TextUnit = TextUnit.Unspecified, overflow: TextOverflow = TextOverflow.Clip, maxLines: Int = Int.MAX_VALUE, style: TextStyle = LocalTextStyle.current,
 ) = androidx.compose.material3.Text(text, modifier, color, fontSize, null, fontWeight, fontFamily, textAlign = textAlign, lineHeight = lineHeight, overflow = overflow, maxLines = maxLines, style = style)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Page(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}, bottom: @Composable () -> Unit = {}, body: @Composable (PaddingValues) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val top = onBack == null
+    // Main tabs get a large title that folds into the bar as you scroll, inner pages a plain bar that lifts
+    val scroll = if (top) TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState()) else TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val colors = TopAppBarDefaults.topAppBarColors(containerColor = c.surface, scrolledContainerColor = c.surfaceContainer)
     Scaffold(
+        Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (onBack == null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge) },
-                navigationIcon = { if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Back")) } }, actions = actions,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surface))
-        }, bottomBar = bottom, content = body, contentWindowInsets = if (onBack == null) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+            if (top) LargeTopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, actions = actions, colors = colors, scrollBehavior = scroll)
+            else TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
+                navigationIcon = { IconButton(onBack!!) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Back")) } }, actions = actions, colors = colors, scrollBehavior = scroll)
+        }, bottomBar = bottom, content = body, contentWindowInsets = if (top) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
     )
 }
 
 @Composable
 fun Label(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Raw(tr(text).uppercase(), modifier.padding(start = 26.dp, end = 24.dp, top = 26.dp, bottom = 8.dp), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = androidx.compose.ui.unit.TextUnit(0.9f, androidx.compose.ui.unit.TextUnitType.Sp)), color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** Related lines on one white card. */
 @Composable
 fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
-    Surface(modifier.fillMaxWidth().padding(horizontal = 16.dp), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainer) { Column(Modifier.padding(vertical = 6.dp), content = content) }
+    Surface(modifier.fillMaxWidth().padding(horizontal = 16.dp), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainer, border = Hairline()) { Column(Modifier.padding(vertical = 4.dp), content = content) }
+
+/** The thin edge on cards in the light look; dark cards stand out without one. */
+@Composable
+fun Hairline(): BorderStroke? = if (LocalDark.current) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
 
 @Composable
 fun Badge(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary, back: Color = MaterialTheme.colorScheme.primaryContainer, size: Int = 40) =
     Box(Modifier.size(size.dp).background(back, RoundedCornerShape((size * 0.32f).dp)), Alignment.Center) { Icon(icon, null, Modifier.size((size * 0.55f).dp), tint = tint) }
 
-/** One tappable line: icon, what it is, its value. Set [raw] when the title is the user's own text. */
+/** One tappable line: icon on a soft tile, what it is, its value, and an arrow when it opens something. Set [raw] when the title is the user's own text. */
 @Composable
 fun Line(icon: ImageVector, title: String, value: String? = null, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: (() -> Unit)? = null, raw: Boolean = false, trailing: @Composable (() -> Unit)? = null) {
+    val c = MaterialTheme.colorScheme
+    val plain = tint == c.onSurfaceVariant
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = 58.dp).padding(horizontal = 18.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = 62.dp).padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = tint); Spacer(Modifier.width(18.dp))
-        Column(Modifier.weight(1f)) {
-            Raw(if (raw) title else tr(title), style = MaterialTheme.typography.bodyLarge)
-            if (!value.isNullOrBlank()) Raw(tr(value), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.size(38.dp).background(if (plain) c.primaryContainer else tint.copy(alpha = 0.13f), RoundedCornerShape(12.dp)), Alignment.Center) {
+            Icon(icon, null, Modifier.size(21.dp), tint = if (plain) c.primary else tint)
         }
-        trailing?.invoke()
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Raw(if (raw) title else tr(title), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
+            if (!value.isNullOrBlank()) Raw(tr(value), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+        }
+        if (trailing != null) trailing()
+        else if (onClick != null) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = c.outline)
     }
 }
 
@@ -168,12 +186,15 @@ fun Notice(text: String, warn: Boolean, modifier: Modifier = Modifier, icon: Ima
     val c = MaterialTheme.colorScheme
     val ink = if (warn) c.onTertiaryContainer else c.onSecondaryContainer
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (warn) c.tertiaryContainer else c.secondaryContainer)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(14.dp, 11.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (warn) c.tertiaryContainer else c.surfaceContainer)
+            .then(if (warn) Modifier else Hairline()?.let { Modifier.border(it, RoundedCornerShape(18.dp)) } ?: Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(12.dp, 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = ink); Spacer(Modifier.width(12.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = ink)
+        Box(Modifier.size(34.dp).background(if (warn) c.tertiary.copy(alpha = 0.16f) else c.primaryContainer, CircleShape), Alignment.Center) { Icon(icon, null, Modifier.size(19.dp), tint = if (warn) c.tertiary else c.primary) }
+        Spacer(Modifier.width(12.dp))
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = if (warn) ink else c.onSurface)
+        if (onClick != null) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = if (warn) ink else c.outline)
     }
 }
 

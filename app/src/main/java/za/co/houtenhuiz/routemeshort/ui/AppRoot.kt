@@ -12,9 +12,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -74,6 +79,7 @@ fun AppRoot(vm: AppViewModel) {
                         }) { (_, s) ->
                             when (s) {
                                 Screen.Home -> Home(vm)
+                                Screen.Explore -> ExploreScreen(vm)
                                 is Screen.TripView -> TripScreen(vm, s.id)
                                 is Screen.Add -> AddScreen(vm, s)
                                 is Screen.StopView -> StopScreen(vm, s)
@@ -114,13 +120,25 @@ fun AppRoot(vm: AppViewModel) {
     }
 }
 
+private class Tab(val screen: Screen, val label: String, val on: ImageVector, val off: ImageVector, val also: (Screen) -> Boolean = { false })
+private val tabs = listOf(
+    Tab(Screen.Home, "Plan", Icons.Rounded.Route, Icons.Outlined.Route),
+    Tab(Screen.Explore, "Explore", Icons.Rounded.Explore, Icons.Outlined.Explore, { it is Screen.NearbyView }),
+    Tab(Screen.LogView, "Records", Icons.Rounded.Assessment, Icons.Outlined.Assessment),
+    Tab(Screen.SettingsView, "You", Icons.Rounded.AccountCircle, Icons.Outlined.AccountCircle),
+)
+
 @Composable
 private fun Tabs(vm: AppViewModel) {
     val c = MaterialTheme.colorScheme
-    NavigationBar(containerColor = c.surfaceContainer, tonalElevation = 0.dp) {
-        listOf(Triple(Screen.Home, "Routes", Icons.Rounded.Route), Triple(Screen.NearbyView(Kind.FUEL), "Nearby", Icons.Rounded.NearMe), Triple(Screen.LogView, "Logbook", Icons.Rounded.MenuBook), Triple(Screen.SettingsView, "Settings", Icons.Rounded.Settings)).forEach { (s, t, i) ->
-            NavigationBarItem(vm.screen::class == s::class, { vm.tab(s) }, { Icon(i, null) }, label = { Text(t, style = MaterialTheme.typography.labelMedium) },
-                colors = NavigationBarItemDefaults.colors(selectedIconColor = c.onPrimary, indicatorColor = c.primary, selectedTextColor = c.primary))
+    Column {
+        HorizontalDivider(color = c.outlineVariant)
+        NavigationBar(containerColor = c.surfaceContainer, tonalElevation = 0.dp) {
+            tabs.forEach { t ->
+                val on = vm.screen::class == t.screen::class || t.also(vm.screen)
+                NavigationBarItem(on, { vm.tab(t.screen) }, { Icon(if (on) t.on else t.off, null) }, label = { Text(t.label, style = MaterialTheme.typography.labelMedium) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = c.primary, indicatorColor = c.primaryContainer, selectedTextColor = c.primary, unselectedIconColor = c.onSurfaceVariant, unselectedTextColor = c.onSurfaceVariant))
+            }
         }
     }
 }
@@ -143,47 +161,85 @@ private fun Home(vm: AppViewModel) {
     val (next, past) = trips.partition { it.days().last() >= today }
     val c = MaterialTheme.colorScheme
     val first = next.sortedWith(compareBy({ t -> t.stops.isNotEmpty() && t.stops.all { it.closed } }, { it.date })).firstOrNull()
-    var create by remember { mutableStateOf(false) }
+    var create by remember { mutableStateOf(false) }; var all by remember { mutableStateOf(false) }
     LaunchedEffect(vm.startNew) { if (vm.startNew) { vm.startNew = false; create = true } }
     val due = remember(log, slips, set) { vm.store.due() }
     LaunchedEffect(vm.here) { vm.weatherHere() }
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 14.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Raw("RoutMeShort", style = MaterialTheme.typography.headlineMedium)
-                        vm.local?.let { l ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(icon(Weather.sky(l.hour.code)), null, Modifier.size(18.dp), tint = c.primary); Spacer(Modifier.width(7.dp))
-                                Raw(listOfNotNull(vm.town, "${Math.round(l.hour.temp)}°", Say.sky(Weather.sky(l.hour.code))).joinToString("\u2002·\u2002"), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-                            }
-                        }
-                    }
-                    IconButton({ vm.open(Screen.PlacesView) }) { Icon(Icons.Rounded.BookmarkBorder, tr("Saved places")) }
-                }
+    val noticed = log.count { it.auto }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 18.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Greeting(vm, set) }
+        vm.local?.alarm?.let { a -> item { Notice(Say.ahead(a) + ". " + Say.advice(a.danger), true, Modifier.padding(horizontal = 16.dp), icon(a.danger)) } }
+        vm.busy?.let { b -> item { Column(Modifier.padding(24.dp, 6.dp)) { Text(vm.busyText); Spacer(Modifier.height(8.dp)); LinearProgressIndicator({ b }, Modifier.fillMaxWidth()) } } }
+        if (first == null) item { FirstRoute() } else item(key = first.id) { Hero(vm, first) }
+        item {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Quick("New route", Icons.Rounded.AddRoad, Modifier.weight(1f), main = true) { create = true }
+                Quick("Scan a ticket", Icons.Rounded.DocumentScanner, Modifier.weight(1f)) { vm.open(Screen.Scan()) }
+                Quick("Nearby", Icons.Rounded.NearMe, Modifier.weight(1f)) { vm.tab(Screen.Explore) }
             }
-            vm.local?.alarm?.let { a -> item { Notice(Say.ahead(a) + ". " + Say.advice(a.danger), true, Modifier.padding(horizontal = 16.dp), icon(a.danger)) } }
-            items(due.take(3), key = { "due" + it.key }) { d -> Notice(tr(d.kind.label) + ", " + d.who + ": " + Say.due(d), d.urgent, Modifier.padding(horizontal = 16.dp), Icons.Rounded.EventRepeat) { vm.open(if (d.kind == DueKind.LICENCE) Screen.DriverView(d.id) else Screen.VehicleView(d.id)) } }
-            log.count { it.auto }.let { n -> if (n > 0) item { Notice(if (n == 1) "1 drive was noticed. Was it business or private?" else tr("{0} drives were noticed. Were they business or private?", n), false, Modifier.padding(horizontal = 16.dp), Icons.Rounded.DirectionsCar) { vm.tab(Screen.LogView) } } }
-            vm.busy?.let { b -> item { Column(Modifier.padding(24.dp, 6.dp)) { Text(vm.busyText); Spacer(Modifier.height(8.dp)); LinearProgressIndicator({ b }, Modifier.fillMaxWidth()) } } }
-            if (first == null) item {
-                Empty("Where do you need to be?", "Add every address in any order. You get the shortest way round and a time for each stop.") { Cta("New route", icon = Icons.Rounded.Add) { create = true } }
-            } else item(key = first.id) { Hero(vm, first) }
-            item {
-                for (row in listOf(listOf(Kind.FUEL, Kind.FOOD, Kind.SLEEP), listOf(Kind.FUN, Kind.TRANSIT, Kind.SHOPS))) Row(Modifier.padding(16.dp, 0.dp, 16.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (k in row) Surface({ vm.open(Screen.NearbyView(k)) }, Modifier.weight(1f), shape = RoundedCornerShape(18.dp), color = c.surfaceContainer) {
-                        Column(Modifier.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) { Badge(icon(k)); Spacer(Modifier.height(8.dp)); Text(k.label, style = MaterialTheme.typography.labelMedium) }
-                    }
-                }
-            }
-            val rest = next.filter { it.id != first?.id }.sortedBy { it.date }
-            if (rest.isNotEmpty()) { item { Label("Coming up") }; items(rest, key = { it.id }) { TripRow(vm, it) } }
-            if (past.isNotEmpty()) { item { Label("Earlier") }; items(past.sortedByDescending { it.date }.take(60), key = { it.id }) { TripRow(vm, it) } }
         }
-        if (first != null) ExtendedFloatingActionButton({ Text("New route", style = MaterialTheme.typography.titleMedium) }, { Icon(Icons.Rounded.Add, null) }, { create = true }, Modifier.align(Alignment.BottomEnd).padding(18.dp), containerColor = c.primary, contentColor = c.onPrimary, shape = RoundedCornerShape(18.dp))
+        if (due.isNotEmpty() || noticed > 0) {
+            item { Label("For your attention", Modifier.padding(top = 4.dp)) }
+            items(due.take(3), key = { "due" + it.key }) { d -> Notice(tr(d.kind.label) + ", " + d.who + ": " + Say.due(d), d.urgent, Modifier.padding(horizontal = 16.dp), Icons.Rounded.EventRepeat) { vm.open(if (d.kind == DueKind.LICENCE) Screen.DriverView(d.id) else Screen.VehicleView(d.id)) } }
+            if (noticed > 0) item { Notice(if (noticed == 1) "1 drive was noticed. Was it business or private?" else tr("{0} drives were noticed. Were they business or private?", noticed), false, Modifier.padding(horizontal = 16.dp), Icons.Rounded.DirectionsCar) { vm.tab(Screen.LogView) } }
+        }
+        val rest = next.filter { it.id != first?.id }.sortedBy { it.date }
+        if (rest.isNotEmpty()) { item { Label("Coming up", Modifier.padding(top = 4.dp)) }; items(rest, key = { it.id }) { TripRow(vm, it) } }
+        if (past.isNotEmpty()) {
+            val old = past.sortedByDescending { it.date }
+            item { Label("Earlier", Modifier.padding(top = 4.dp)) }
+            items(if (all) old.take(60) else old.take(4), key = { it.id }) { TripRow(vm, it) }
+            if (old.size > 4 && !all) item { TextButton({ all = true }, Modifier.padding(horizontal = 12.dp)) { Raw(tr("Show all {0}", minOf(old.size, 60))) } }
+        }
     }
     if (create) NewRoute(vm) { create = false }
+}
+
+/** The day's greeting with the date and weather, the first thing on the Plan tab. */
+@Composable
+private fun Greeting(vm: AppViewModel, set: za.co.houtenhuiz.routemeshort.data.Settings) {
+    val c = MaterialTheme.colorScheme
+    val hour = java.time.LocalTime.now().hour
+    val hello = when { hour < 12 -> "Good morning"; hour < 18 -> "Good afternoon"; else -> "Good evening" }
+    val name = set.me?.name?.trim()?.split(" ")?.firstOrNull()?.takeIf { it.isNotBlank() }
+    Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Raw(dateLong(LocalDate.now().toEpochDay()), style = MaterialTheme.typography.labelLarge, color = c.primary)
+            Raw(if (name != null) tr(hello) + ", " + name else tr(hello), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            vm.local?.let { l ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    Icon(icon(Weather.sky(l.hour.code)), null, Modifier.size(17.dp), tint = c.onSurfaceVariant); Spacer(Modifier.width(6.dp))
+                    Raw(listOfNotNull(vm.town, "${Math.round(l.hour.temp)}°", Say.sky(Weather.sky(l.hour.code))).joinToString("\u2002·\u2002"), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                }
+            }
+        }
+        Surface({ vm.open(Screen.PlacesView) }, shape = CircleShape, color = c.surfaceContainer, border = Hairline()) { Box(Modifier.size(46.dp), Alignment.Center) { Icon(Icons.Rounded.BookmarkBorder, tr("Saved places"), tint = c.onSurface) } }
+    }
+}
+
+/** A big button on the Plan tab. */
+@Composable
+private fun Quick(label: String, icon: ImageVector, modifier: Modifier, main: Boolean = false, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(onClick, modifier.height(92.dp), shape = RoundedCornerShape(20.dp), color = if (main) c.primary else c.surfaceContainer, border = if (main) null else Hairline()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Box(Modifier.size(34.dp).background(if (main) Color.White.copy(alpha = 0.18f) else c.primaryContainer, RoundedCornerShape(11.dp)), Alignment.Center) { Icon(icon, null, Modifier.size(20.dp), tint = if (main) c.onPrimary else c.primary) }
+            Text(label, style = MaterialTheme.typography.titleSmall, color = if (main) c.onPrimary else c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Shown on the Plan tab before there is any route. */
+@Composable
+private fun FirstRoute() {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(SignFill).padding(22.dp)) {
+        RouteArt(sampleLine, sampleDots, Color.White, Modifier.fillMaxWidth().height(96.dp), 4f, hole = DeepGreen)
+        Spacer(Modifier.height(18.dp))
+        Text("Where do you need to be?", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(6.dp))
+        Text("Add every address in any order. You get the shortest way round and a time for each stop.", color = Color(0xFFBFE6D6), style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 fun icon(k: Kind): ImageVector = when (k) {
@@ -228,7 +284,8 @@ private fun Hero(vm: AppViewModel, t: Trip) {
                 Spacer(Modifier.width(12.dp))
                 RouteArt(line, dots, Color.White, Modifier.size(128.dp, 112.dp), 3.5f, hole = DeepGreen)
             }
-            Spacer(Modifier.height(18.dp))
+            if (plan.rows.isNotEmpty()) { Spacer(Modifier.height(16.dp)); LinearProgressIndicator({ done / plan.rows.size.toFloat() }, Modifier.fillMaxWidth().height(6.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.22f), gapSize = 0.dp, drawStopIndicator = {}) }
+            Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Raw(listOfNotNull(stops(plan.rows.size) + if (done > 0) ", " + tr("{0} done", done) else "", Fmt.km(plan.totalMeters).takeIf { plan.rows.isNotEmpty() }).joinToString("\u2002·\u2002"), Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.bodyMedium)
                 Surface(shape = RoundedCornerShape(14.dp), color = Color.White) { Text(if (t.startedAt[day] != null && next != null) "Continue" else if (t.stops.isEmpty()) "Add stops" else "Open", Modifier.padding(20.dp, 11.dp), color = DeepGreen, style = MaterialTheme.typography.titleSmall) }
@@ -241,7 +298,7 @@ private fun Hero(vm: AppViewModel, t: Trip) {
 private fun TripRow(vm: AppViewModel, t: Trip) {
     var menu by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf("") }
     val c = MaterialTheme.colorScheme; val (line, dots) = shape(vm, t)
-    Surface({ vm.open(Screen.TripView(t.id)) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = MaterialTheme.shapes.large, color = c.surfaceContainer) {
+    Surface({ vm.open(Screen.TripView(t.id)) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = MaterialTheme.shapes.large, color = c.surfaceContainer, border = Hairline()) {
         Row(Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(62.dp).background(c.primaryContainer, RoundedCornerShape(16.dp)), Alignment.Center) {
                 if (dots.size + line.size >= 2) RouteArt(line, dots, c.primary, Modifier.size(60.dp), 2.4f) else Icon(if (t.mode == TravelMode.WALK) Icons.AutoMirrored.Rounded.DirectionsWalk else Icons.Rounded.DirectionsCar, null, tint = c.primary)

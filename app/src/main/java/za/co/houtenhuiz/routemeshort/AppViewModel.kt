@@ -28,6 +28,7 @@ enum class Purpose { STOP, START, END, HOME }
 
 sealed interface Screen {
     data object Home : Screen
+    data object Explore : Screen
     data class TripView(val id: String) : Screen
     data class Add(val tripId: String?, val target: Purpose, val query: String = "") : Screen
     data class StopView(val tripId: String, val stopId: String) : Screen

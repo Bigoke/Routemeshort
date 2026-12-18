@@ -31,11 +31,11 @@ val Doubt = Color(0xFFC25700)
 val SignFill = Brush.linearGradient(listOf(Color(0xFF007A57), Color(0xFF004A36)))
 
 private val light = lightColorScheme(
-    primary = SignGreen, onPrimary = Color.White, primaryContainer = Color(0xFFD5EDE3), onPrimaryContainer = Color(0xFF00281B),
+    primary = SignGreen, onPrimary = Color.White, primaryContainer = Color(0xFFDDF1E8), onPrimaryContainer = Color(0xFF00281B),
     secondary = Color(0xFF45524C), onSecondary = Color.White, secondaryContainer = Color(0xFFDDE8E3), onSecondaryContainer = Color(0xFF17211C),
-    background = Color(0xFFF1F4F2), onBackground = Color(0xFF111614), surface = Color(0xFFF1F4F2), onSurface = Color(0xFF111614),
-    surfaceVariant = Color(0xFFE3E9E6), onSurfaceVariant = Color(0xFF4C5852), outline = Color(0xFF7A8780), outlineVariant = Color(0xFFD9E0DC),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF6F8F7), surfaceContainerHighest = Color(0xFFE9EEEB),
+    background = Color(0xFFF3F5F4), onBackground = Color(0xFF0E1412), surface = Color(0xFFF3F5F4), onSurface = Color(0xFF0E1412),
+    surfaceVariant = Color(0xFFE6EBE8), onSurfaceVariant = Color(0xFF55615B), outline = Color(0xFF7A8780), outlineVariant = Color(0xFFE2E7E4),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF6F8F7), surfaceContainerHighest = Color(0xFFEBEFED),
     tertiary = Doubt, onTertiary = Color.White, tertiaryContainer = Color(0xFFFFE6D2), onTertiaryContainer = Color(0xFF552500), error = Color(0xFFB3261E), scrim = Color.Black,
 )
 private val dark = darkColorScheme(
@@ -61,9 +61,9 @@ private fun st(size: Int, line: Int, w: FontWeight = FontWeight.Normal, gap: Dou
 val TimeStyle = st(21, 25, FontWeight.Bold).copy(fontFeatureSettings = "tnum")
 
 private val type = Typography(
-    displaySmall = st(36, 42, FontWeight.ExtraBold, -0.6), headlineLarge = st(32, 38, FontWeight.ExtraBold, -0.5), headlineMedium = st(28, 34, FontWeight.ExtraBold, -0.4), headlineSmall = st(24, 30, FontWeight.Bold, -0.2),
+    displaySmall = st(36, 42, FontWeight.ExtraBold, -0.6), headlineLarge = st(32, 38, FontWeight.ExtraBold, -0.5), headlineMedium = st(30, 36, FontWeight.ExtraBold, -0.6), headlineSmall = st(24, 30, FontWeight.Bold, -0.2),
     titleLarge = st(21, 27, FontWeight.Bold), titleMedium = st(17, 23, FontWeight.Bold), titleSmall = st(14, 19, FontWeight.Bold),
-    bodyLarge = st(16, 23), bodyMedium = st(14, 20), bodySmall = st(13, 18), labelLarge = st(15, 20, FontWeight.Bold), labelMedium = st(12, 16, FontWeight.SemiBold), labelSmall = st(11, 15, FontWeight.SemiBold),
+    bodyLarge = st(16, 23), bodyMedium = st(14, 20), bodySmall = st(13, 18), labelLarge = st(15, 20, FontWeight.Bold), labelMedium = st(12, 16, FontWeight.Bold, 0.2), labelSmall = st(11, 15, FontWeight.SemiBold),
 )
 
 @Composable
