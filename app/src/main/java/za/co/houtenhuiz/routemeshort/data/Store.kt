@@ -54,6 +54,8 @@ data class Settings(
     val reminded: Set<String> = emptySet(),
     /** The welcome screen has been answered. */
     val welcomed: Boolean = false,
+    /** Asked once to let navigation run with the screen off. */
+    val askedBattery: Boolean = false,
     val backupFolder: String? = null,
     val lastBackup: Long = 0,
     val fields: Set<Field> = emptySet(),

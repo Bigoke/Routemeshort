@@ -84,6 +84,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s is Screen.DriverView && store.settings.value.drivers.any { it.id == s.id && it.name.isBlank() }) store.editSettings { x -> x.copy(drivers = x.drivers.filter { it.id != s.id }) }
     }
 
+    // ---- pausing a day
+
+    /** The stops still open on [day] move to [to]; the order is worked out again there. Returns how many moved. */
+    fun moveRest(id: String, day: Long, to: Long): Int {
+        if (NavSession.state.value?.tripId == id) NavSession.halt()
+        var n = 0
+        store.editTrip(id) { t ->
+            val open = t.stopsOn(day).filter { !it.closed && it.arrivedAt == null }.map { it.id }.toSet(); n = open.size
+            t.copy(stops = t.stops.map { s -> if (s.id in open) s.copy(date = if (to == t.date) null else to, leftOut = false, plan = null, run = null, drivenMeters = 0.0) else s }, optimised = t.optimised - to)
+        }
+        if (n > 0) message = tr(if (n == 1) "1 stop moved to {1}." else "{0} stops moved to {1}.", n, za.co.houtenhuiz.routemeshort.ui.dateLong(to))
+        return n
+    }
+
+    /** The day is over: what is left is skipped, and the report is shown. */
+    fun endDay(id: String, day: Long) {
+        if (NavSession.state.value?.tripId == id) NavSession.halt()
+        store.editTrip(id) { t -> t.copy(stops = t.stops.map { s -> if (t.dayOf(s) == day && !s.closed && s.arrivedAt == null) s.copy(skipped = true) else s }) }
+        showReport(id, day)
+    }
+
     // ---- first start
 
     var setupStep by mutableIntStateOf(0)

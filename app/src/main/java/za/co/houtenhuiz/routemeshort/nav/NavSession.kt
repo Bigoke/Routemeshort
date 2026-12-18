@@ -291,6 +291,20 @@ object NavSession {
         if (s?.id == st.stopId) _state.update { it?.copy(number = open.indexOf(s) + 1, count = open.size) } else { carry { next(st.tripId, st.day) } }
     }
 
+    /**
+     * Ends navigation for today without a resume: the road driven since the last stop goes into the logbook,
+     * so no kilometres are lost when the rest moves to another day or the route ends.
+     */
+    fun halt() {
+        val st = _state.value ?: return
+        val t = store.trip(st.tripId)
+        if (t != null && !st.arrived && driven > 50) {
+            val road = st.progress?.road?.takeIf { it.isNotBlank() }
+            store.addLog(LogEntry(startedAt = legStart, endedAt = System.currentTimeMillis(), from = fromName, to = road?.let { tr("Near {0}", it) } ?: tr("Stopped on the way"), meters = driven, trip = t.name, walking = st.walking, reason = t.name, vehicle = t.vehicle, driver = t.driver))
+        }
+        driven = 0.0; store.leg = null; stop()
+    }
+
     fun stop() {
         _state.value?.let { if (!it.arrived && driven > 50) store.leg = Store.Leg(it.tripId, it.day, it.stopId, driven, meter.run()) }
         job?.cancel(); engine = null; sounds?.close(); sounds = null; _state.value = null; last = null

@@ -1,5 +1,6 @@
 package za.co.houtenhuiz.routemeshort.ui
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import android.app.Activity
 import android.graphics.Color as AColor
 import android.view.WindowManager
@@ -134,7 +135,10 @@ private fun Panel(vm: AppViewModel, st: NavState, stop: Stop, onClose: () -> Uni
         }
         st.weather?.let { Notice(it, true, Modifier.padding(16.dp, 4.dp)) }
         Choice(prompts, settings.prompt(st.walking)) { v -> vm.store.editSettings { if (st.walking) it.copy(walkPrompt = v) else it.copy(drivePrompt = v) } }
-        Cta("Back to the arrow", Modifier.fillMaxWidth().padding(18.dp, 8.dp), Icons.Rounded.Navigation) { onClose() }
+        Row(Modifier.padding(18.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Cta("Back to the arrow", Modifier.weight(1f), Icons.Rounded.Navigation) { onClose() }
+            Cta("Pause or stop", Modifier.weight(1f), Icons.Rounded.PauseCircle, soft = true) { end = true }
+        }
         Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Cta("I'm here", Modifier.weight(1f), soft = true) { NavSession.arrive() }
             Cta(if (st.home) "Finish here" else "Skip stop", Modifier.weight(1f), soft = true) { if (st.home) { NavSession.stop(); vm.showReport(st.tripId, st.day) } else skip = true }
@@ -143,12 +147,42 @@ private fun Panel(vm: AppViewModel, st: NavState, stop: Stop, onClose: () -> Uni
             TextButton({ onLeave(); vm.tab(Screen.Home); vm.open(Screen.NearbyView(Kind.FUEL)) }) { Text("Nearby") }
             TextButton(onLeave) { Text("All stops") }
             TextButton({ Share.googleMaps(context, stop.pos, st.walking) }) { Raw("Google Maps") }
-            TextButton({ end = true }) { Text("End", color = c.error) }
+            TextButton({ end = true }) { Text("Pause or stop") }
         }
     }
     if (skip) AskDialog(tr("Skip {0}?", stop.name), "You go straight to the next stop. You can put it back later.", "Skip", { skip = false }) { NavSession.skip() }
-    if (end) AskDialog("End navigation?", "Your progress is kept, so you can continue later.", "End", { end = false }) { NavSession.stop() }
+    if (end) PauseSheet(vm, st.tripId, st.day, { end = false }) { onClose() }
 }
+
+/** Pause for a while, carry on another day, or end the route. Also used from the route screen. */
+@Composable
+fun PauseSheet(vm: AppViewModel, tripId: String, day: Long, onClose: () -> Unit, onDone: () -> Unit = {}) {
+    val trips by vm.store.trips.collectAsStateWithLifecycle(); val t = trips.firstOrNull { it.id == tripId } ?: return
+    val left = t.stopsOn(day).count { !it.closed && it.arrivedAt == null }; val today = java.time.LocalDate.now().toEpochDay(); val c = MaterialTheme.colorScheme
+    val navigating = NavSession.state.value?.tripId == tripId; var pick by remember { mutableStateOf(false) }; var end by remember { mutableStateOf(false) }
+    val walk = t.mode == TravelMode.WALK
+    ModalBottomSheet(onClose, containerColor = c.surfaceContainer) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+            Text("Pause or stop", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.headlineSmall)
+            Raw(if (left == 1) tr("1 stop is still open.") else tr("{0} stops are still open.", left), Modifier.padding(24.dp, 4.dp, 24.dp, 12.dp), color = c.onSurfaceVariant)
+            if (navigating) Option(Icons.Rounded.Pause, "Pause", if (walk) "Stop walking for now and carry on later today, from where you are." else "Stop navigating for now and carry on later today, from where you are.") { onClose(); NavSession.stop(); onDone() }
+            if (left > 0) {
+                Option(Icons.Rounded.WbTwilight, if (walk) "Walk the rest tomorrow" else "Drive the rest tomorrow", tr("The open stops move to {0}, in a new best order. The kilometres so far stay in the logbook.", dateLong(maxOf(day, today) + 1))) { onClose(); vm.moveRest(tripId, day, maxOf(day, today) + 1); onDone() }
+                Option(Icons.Rounded.EditCalendar, "Another day", "Choose the date for the open stops.") { pick = true }
+            }
+            Option(Icons.Rounded.StopCircle, "End the route", if (left > 0) "The open stops are marked as skipped, and you see the report." else "Stop here and see the report.", c.error) { end = true }
+        }
+    }
+    if (pick) DateDialog(maxOf(day, today) + 1, { pick = false }) { d -> pick = false; onClose(); vm.moveRest(tripId, day, d); onDone() }
+    if (end) AskDialog("End the route?", if (left > 0) tr("{0} open stops will be marked as skipped. You can put them back later.", left) else "Navigation stops and the report opens.", "End", { end = false }) { onClose(); vm.endDay(tripId, day); onDone() }
+}
+
+@Composable
+private fun Option(icon: ImageVector, title: String, text: String, tint: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(20.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Badge(icon, tint); Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.titleMedium, color = if (tint == MaterialTheme.colorScheme.error) tint else Color.Unspecified); Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
 
 /** The round sign from the roadside; it fills in red when you are too fast. */
 @Composable

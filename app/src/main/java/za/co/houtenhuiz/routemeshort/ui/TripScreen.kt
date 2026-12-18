@@ -58,7 +58,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
     val days = trip.days()
     var picked by remember { mutableStateOf<Long?>(null) }
     val day = picked?.takeIf { it in days } ?: days.firstOrNull { d -> trip.stopsOn(d).any { !it.closed } } ?: days.first()
-    var setup by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var reset by remember { mutableStateOf(false) }; var rename by remember { mutableStateOf(false) }; var copy by remember { mutableStateOf(false) }; var split by remember { mutableStateOf(false) }; var check by remember { mutableStateOf(false) }
+    var setup by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var reset by remember { mutableStateOf(false) }; var rename by remember { mutableStateOf(false) }; var copy by remember { mutableStateOf(false) }; var pause by remember { mutableStateOf(false) }; var battery by remember { mutableStateOf(false) }; var split by remember { mutableStateOf(false) }; var check by remember { mutableStateOf(false) }
 
     // Recalculate every half minute while the trip is under way
     var tick by remember { mutableIntStateOf(0) }
@@ -99,7 +99,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
         if (Build.VERSION.SDK_INT >= 33) want += Manifest.permission.POST_NOTIFICATIONS
         if (want.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) start() else permit.launch(want.toTypedArray())
     }
-    fun go() { val v = settings.car(trip); if (settings.checkFirst && v != null && !vm.checkedToday(v.id)) check = true else launch() }
+    fun go() { val v = settings.car(trip); if (settings.checkFirst && v != null && !vm.checkedToday(v.id)) check = true else if (!KeepAlive.on(context) && !settings.askedBattery) battery = true else launch() }
 
     val sky by produceState<AppViewModel.Sky?>(null, trip.id, day, ready, settings.weather, vm.routeVersion, plan.rows.map { it.stop.id to (it.arrive / 1800).toInt() }) { value = vm.weatherFor(trip, day, plan) }
     var offline by remember { mutableStateOf<Float?>(null) }
@@ -150,6 +150,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
                                 DropdownMenuItem({ Text("Save map for offline use") }, { menu = false; offline = 0f; OfflineMaps.save(context, trip.name, line.ifEmpty { markers.map { it.pos } }, dark, { offline = it }) { ok -> offline = null; vm.message = if (ok) "The map for this route is saved. It works without signal." else "Couldn't save the map. Check your connection and try again." } }, enabled = markers.isNotEmpty() && offline == null)
                                 if (trip.mode == TravelMode.DRIVE) DropdownMenuItem({ Text("Split between vehicles") }, { menu = false; split = true }, enabled = open.size > 1)
                                 settings.car(trip)?.let { v -> DropdownMenuItem({ Text("Vehicle check") }, { menu = false; vm.open(Screen.Checks(v.id)) }) }
+                                if (underway && trip.stopsOn(day).any { !it.closed && it.arrivedAt == null }) DropdownMenuItem({ Text("Pause or stop") }, { menu = false; pause = true })
                                 DropdownMenuItem({ Text("Copy route") }, { menu = false; copy = true })
                                 if (underway) DropdownMenuItem({ Text("Travel report") }, { menu = false; vm.open(Screen.ReportView(id, day)) })
                                 if (back) DropdownMenuItem({ Text("Navigate to the end point") }, { menu = false; go() })
@@ -178,6 +179,8 @@ fun TripScreen(vm: AppViewModel, id: String) {
     }
     if (split) SplitSheet(vm, trip, day) { split = false }
     if (check) settings.car(trip)?.let { v -> AlertDialog({ check = false }, title = { Text("Check the vehicle first?", style = MaterialTheme.typography.titleLarge) }, text = { Raw(tr("{0} has not been checked today.", v.title)) }, confirmButton = { TextButton({ check = false; vm.newCheck(v.id, settings.driver(trip)?.id) }) { Text("Check it now") } }, dismissButton = { TextButton({ check = false; launch() }) { Text("Drive without") } }) }
+    if (pause) PauseSheet(vm, id, day, { pause = false })
+    if (battery) KeepAliveDialog(vm, { battery = false }) { battery = false; launch() }
     if (copy) CopySheet(vm, trip) { copy = false }
     if (setup) SetupSheet(vm, trip) { setup = false }
     if (rename) InputDialog("Rename route", trip.name, "Route name", "Save", { rename = false }) { n -> vm.editTrip(id, false) { it.copy(name = n) } }

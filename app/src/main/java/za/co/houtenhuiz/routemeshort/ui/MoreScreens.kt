@@ -70,7 +70,10 @@ fun SettingsScreen(vm: AppViewModel) {
     val sensors = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (android.os.Build.VERSION.SDK_INT >= 29) always.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) else { set { it.copy(detect = true) }; za.co.houtenhuiz.routemeshort.sys.Detect.sync(context) } }
     Page("Settings", null) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            Group(Modifier.padding(bottom = 18.dp)) { Line(Icons.Rounded.AutoFixHigh, "Setup wizard", "Go through the first steps again", onClick = { vm.startSetup() }) }
+            Group(Modifier.padding(bottom = 18.dp)) {
+                Line(Icons.Rounded.AutoFixHigh, "Setup wizard", "Go through the first steps again", onClick = { vm.startSetup() })
+                Line(Icons.Rounded.BatteryChargingFull, "Run with the screen off", if (KeepAlive.on(context)) "Allowed" else "Not allowed yet: navigation may stop when the screen is off", onClick = { KeepAlive.ask(context) })
+            }
             Label("Language", Modifier.offset(y = (-8).dp))
             Group { Choice(listOf(AppLang.ENGLISH to "English", AppLang.AFRIKAANS to "Afrikaans"), s.lang) { v -> set { it.copy(lang = v, voice = if (v == AppLang.AFRIKAANS) Voice.AFRIKAANS else Voice.ENGLISH) } } }
             Label("Navigation prompts")

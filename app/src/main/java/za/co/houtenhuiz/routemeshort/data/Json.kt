@@ -100,7 +100,7 @@ object Json {
         put("voice", s.voice.name); put("vibrate", s.vibrate); put("theme", s.theme.name)
         put("saOnly", s.southAfricaOnly); put("phoneLookup", s.phoneLookup); put("streetNames", s.showStreet)
         put("drivePrompt", s.drivePrompt.name); put("walkPrompt", s.walkPrompt.name); put("lang", s.lang.name); put("weather", s.weather)
-        put("vehicles", s.vehicles.arr { vehicle(it) }); put("drivers", s.drivers.arr { driver(it) }); putOpt("mainVehicle", s.mainVehicle); putOpt("mainDriver", s.mainDriver); put("business", business(s.business)); put("tell", s.tell.name); put("limits", s.limits); put("checkFirst", s.checkFirst); put("detect", s.detect); put("welcomed", s.welcomed); put("reminded", JSONArray(s.reminded.toList())); putOpt("folder", s.backupFolder); put("backedUp", s.lastBackup)
+        put("vehicles", s.vehicles.arr { vehicle(it) }); put("drivers", s.drivers.arr { driver(it) }); putOpt("mainVehicle", s.mainVehicle); putOpt("mainDriver", s.mainDriver); put("business", business(s.business)); put("tell", s.tell.name); put("limits", s.limits); put("checkFirst", s.checkFirst); put("detect", s.detect); put("welcomed", s.welcomed); put("askedBattery", s.askedBattery); put("reminded", JSONArray(s.reminded.toList())); putOpt("folder", s.backupFolder); put("backedUp", s.lastBackup)
         put("fields", JSONArray(s.fields.map { it.name })); put("customNames", JSONArray(s.customNames))
         s.home?.let { put("home", place(it)) }
     }
@@ -162,7 +162,7 @@ object Json {
             drivePrompt = o.enum("drivePrompt", old(o)), walkPrompt = o.enum("walkPrompt", old(o)), lang = o.enum("lang", d.lang), weather = o.optBoolean("weather", true),
             vehicles = o.optJSONArray("vehicles")?.map { vehicle(it) } ?: oldVehicle(o), drivers = o.optJSONArray("drivers")?.map { driver(it) } ?: emptyList(),
             mainVehicle = o.textOrNull("mainVehicle"), mainDriver = o.textOrNull("mainDriver"),
-            business = o.optJSONObject("business")?.let { business(it) } ?: Business(), tell = o.enum("tell", d.tell), limits = o.optBoolean("limits", true), checkFirst = o.optBoolean("checkFirst"), detect = o.optBoolean("detect"), welcomed = o.optBoolean("welcomed", true), reminded = strings(o.optJSONArray("reminded")).toSet(),
+            business = o.optJSONObject("business")?.let { business(it) } ?: Business(), tell = o.enum("tell", d.tell), limits = o.optBoolean("limits", true), checkFirst = o.optBoolean("checkFirst"), detect = o.optBoolean("detect"), welcomed = o.optBoolean("welcomed", true), askedBattery = o.optBoolean("askedBattery"), reminded = strings(o.optJSONArray("reminded")).toSet(),
             backupFolder = if (o.isNull("folder")) null else o.optString("folder"), lastBackup = o.optLong("backedUp"),
             fields = strings(o.optJSONArray("fields")).mapNotNull { n -> Field.entries.firstOrNull { it.name == n } }.toSet(),
             customNames = strings(o.optJSONArray("customNames")), home = o.optJSONObject("home")?.let { place(it) },

@@ -206,9 +206,12 @@ private fun Firm(vm: AppViewModel, s: Settings) {
 private fun Allow(vm: AppViewModel) {
     val context = LocalContext.current; var tick by remember { mutableIntStateOf(0) }
     fun has(p: String) = tick >= 0 && ContextCompat.checkSelfPermission(context, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(life) { val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++ }; life.lifecycle.addObserver(o); onDispose { life.lifecycle.removeObserver(o) } }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tick++; if (Locator.allowed(context)) vm.locate() }
     Group {
         Permit(Icons.Rounded.LocationOn, "Location", "Needed to plan from where you are and to navigate", Locator.allowed(context) && tick >= 0) { ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
+        Permit(Icons.Rounded.BatteryChargingFull, "Run with the screen off", "Keeps navigation and drive recording going when the screen is off", KeepAlive.on(context) && tick >= 0) { KeepAlive.ask(context); tick++ }
         if (Build.VERSION.SDK_INT >= 33) Permit(Icons.Rounded.Notifications, "Notifications", "For navigation in the background and reminders for licence discs and services", has(Manifest.permission.POST_NOTIFICATIONS)) { ask.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
     }
     Text("The camera and contacts are only asked for when you first use them. Noticing forgotten drives can be switched on later in Settings.", Modifier.padding(24.dp, 14.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -217,3 +220,26 @@ private fun Allow(vm: AppViewModel) {
 @Composable
 private fun Permit(icon: ImageVector, title: String, text: String, on: Boolean, ask: () -> Unit) =
     Line(icon, title, text) { if (on) Icon(Icons.Rounded.CheckCircle, tr("Allowed"), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp)) else FilledTonalButton(ask) { Text("Allow") } }
+
+/** Battery saving on many phones, OnePlus too, closes apps soon after the screen goes off. Being left out of it keeps navigation going. */
+object KeepAlive {
+    fun on(c: android.content.Context) = c.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
+
+    @android.annotation.SuppressLint("BatteryLife")
+    fun ask(c: android.content.Context) {
+        if (on(c)) return
+        val i = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + c.packageName))
+        runCatching { c.startActivity(i) }.onFailure { runCatching { c.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
+    }
+}
+
+@Composable
+fun KeepAliveDialog(vm: AppViewModel, onClose: () -> Unit, onGo: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog({ vm.store.editSettings { it.copy(askedBattery = true) }; onClose() },
+        icon = { Icon(Icons.Rounded.BatteryChargingFull, null) },
+        title = { Text("Keep going with the screen off?", style = MaterialTheme.typography.titleLarge) },
+        text = { Text("To save battery, the phone may close the app once the screen is off, and navigation stops. Allow Route Me Short to keep running while you navigate. It uses battery only during a route.") },
+        confirmButton = { TextButton({ vm.store.editSettings { it.copy(askedBattery = true) }; KeepAlive.ask(context); onGo() }) { Text("Allow") } },
+        dismissButton = { TextButton({ vm.store.editSettings { it.copy(askedBattery = true) }; onGo() }) { Text("Not now") } })
+}

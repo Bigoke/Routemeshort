@@ -248,6 +248,14 @@ class WalkThroughTest {
         val zip = java.io.ByteArrayOutputStream(); vm.store.backupZip(zip); rule.runOnUiThread { vm.store.removeTrip(id); assertEquals(1, vm.store.restoreAny(zip.toByteArray().inputStream())) }
         assertEquals(7, vm.store.trip(id)!!.stops.size)
         Tasks.await(fused.setMockMode(false))
+        // Pause a route halfway and carry on tomorrow
+        rule.runOnUiThread { vm.store.editSettings { it.copy(lang = za.co.houtenhuiz.routemeshort.data.AppLang.ENGLISH, askedBattery = true) }; vm.copyTrip(done, "Friday round", LocalDate.now().toEpochDay(), done.stops.map { it.id }.toSet(), "car", "anna") }
+        val fr = vm.store.trips.value.last(); at(home, 10f)
+        rule.runOnUiThread { NavSession.start(ins.targetContext, fr.id, fr.date) }; until { NavSession.state.value?.progress != null }
+        rule.onNodeWithContentDescription(NavSession.state.value!!.progress!!.turn.name.lowercase().replace('_', ' '), substring = true).performClick(); until { seen("Pause or stop") }
+        rule.onAllNodesWithText("Pause or stop")[0].performClick(); until { seen("Drive the rest tomorrow") }; shot("pause-sheet")
+        rule.onNodeWithText("Drive the rest tomorrow").performClick(); until { NavSession.state.value == null && vm.message != null }; shot("moved", 2500)
+        val moved = vm.store.trip(fr.id)!!; println("MOVED ${vm.message} ${moved.days()}"); assertEquals(listOf(LocalDate.now().toEpochDay() + 1), moved.days()); rule.runOnUiThread { vm.message = null; vm.store.removeTrip(fr.id) }
         rule.runOnUiThread { NavSession.stop(); vm.tab(Screen.Home); vm.store.editSettings { it.copy(welcomed = false) } }; until { seen("Beplan net vir nou") }; shot("af-welcome", 2500)
         rule.onNodeWithText("Beplan net vir nou").performClick(); until { seen("Voeg stoppe by") }; shot("af-just-plan"); assertTrue(vm.store.settings.value.welcomed)
     }
