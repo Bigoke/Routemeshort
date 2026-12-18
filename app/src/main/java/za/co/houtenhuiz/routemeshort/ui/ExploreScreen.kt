@@ -34,7 +34,7 @@ fun ExploreScreen(vm: AppViewModel) {
                 listOf(Kind.FUEL, Kind.FOOD, Kind.SLEEP, Kind.FUN, Kind.TRANSIT, Kind.SHOPS, Kind.CASH, Kind.HELP).chunked(2).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { k ->
-                            Surface({ vm.open(Screen.NearbyView(k)) }, Modifier.weight(1f).height(118.dp), shape = RoundedCornerShape(20.dp), color = c.surfaceContainer, border = Hairline()) {
+                            Surface({ vm.open(Screen.NearbyView(k)) }, Modifier.weight(1f).height(132.dp), shape = RoundedCornerShape(20.dp), color = c.surfaceContainer, border = Hairline()) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
                                     Badge(icon(k), size = 38)
                                     Column {

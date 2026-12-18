@@ -22,7 +22,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = runNumber
-        versionName = "1.6.$runNumber"
+        versionName = "1.7.$runNumber"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 32-bit PC processors exist in no phone this app can meet
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
