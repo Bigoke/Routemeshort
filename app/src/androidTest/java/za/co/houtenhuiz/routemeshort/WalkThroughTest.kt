@@ -277,7 +277,7 @@ class WalkThroughTest {
         rule.onAllNodesWithText("Pause or stop")[0].performClick(); until { seen("Drive the rest tomorrow") }; shot("pause-sheet")
         rule.onNodeWithText("Drive the rest tomorrow").performClick(); until { NavSession.state.value == null && vm.message != null }; shot("moved", 2500)
         val moved = vm.store.trip(fr.id)!!; println("MOVED ${vm.message} ${moved.days()}"); assertEquals(listOf(LocalDate.now().toEpochDay() + 1), moved.days()); rule.runOnUiThread { vm.message = null; vm.store.removeTrip(fr.id) }
-        rule.runOnUiThread { NavSession.stop(); vm.tab(Screen.Home); vm.store.editSettings { it.copy(welcomed = false) } }; until { seen("Beplan net vir nou") }; shot("af-welcome", 2500)
+        rule.runOnUiThread { NavSession.stop(); vm.tab(Screen.Home); vm.store.editSettings { it.copy(welcomed = false) } }; until { seen("Afrikaans") }; rule.onNodeWithText("Afrikaans").performClick(); until { seen("Beplan net vir nou") }; shot("af-welcome", 2500)
         rule.onNodeWithText("Beplan net vir nou").performClick(); until { seen("Voeg stoppe by") }; shot("af-just-plan"); assertTrue(vm.store.settings.value.welcomed)
     }
 
