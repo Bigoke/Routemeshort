@@ -259,7 +259,7 @@ class WalkThroughTest {
         val tf = java.io.File(vm.store.photos, "ticket.jpg"); tf.outputStream().use { tb.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
         val tk = TicketReader.read(kotlinx.coroutines.runBlocking { za.co.houtenhuiz.routemeshort.data.SlipScan.lines(ins.targetContext, tf) }!!); println("TICKET $tk")
         assertEquals(Booking.BUS, tk.kind); assertEquals(19 * 60 + 30, tk.time); assertEquals(650.0, tk.amount ?: 0.0, 0.01)
-        rule.runOnUiThread { vm.open(Screen.Scan()) }; until { seen("Type it in instead") }; shot("scan"); rule.onNodeWithText("Type it in instead").performClick(); until { seen("Put it on a route") }; shot("scan-form")
+        rule.runOnUiThread { vm.store.editSettings { it.copy(lang = za.co.houtenhuiz.routemeshort.data.AppLang.ENGLISH) }; vm.open(Screen.Scan()) }; until { seen("Type it in instead") }; shot("scan"); rule.onNodeWithText("Type it in instead").performClick(); until { seen("Put it on a route") }; shot("scan-form")
         rule.runOnUiThread { vm.back(); vm.addBooking(null, tk.date!!.toEpochDay(), Hit("Bloemfontein Bus Terminal", "Harvey Road, Bloemfontein", LatLng(-29.1196, 26.2161)), tk.kind, tk.time!!, tk.kind.early, "Intercape, Bloemfontein → Cape Town") }
         until { seen("Bloemfontein Bus Terminal") }; shot("booked-stop", 2500); println("BOOKED ${vm.message}")
         val bs = vm.store.trips.value.last().stops.single(); assertEquals(19 * 60 + 20, bs.from); assertEquals(19 * 60 + 30, bs.booked); rule.runOnUiThread { vm.message = null; vm.open(Screen.StopView(vm.store.trips.value.last().id, bs.id)) }; shot("booked-stop-edit")
