@@ -213,7 +213,7 @@ class Store private constructor(private val context: Context) {
 
     /** The service key is left out so a shared backup never gives it away. */
     fun backup(): String = JSONObject()
-        .put("app", "Route Me Short").put("developer", "Houtenhuiz Development Studio").put("version", 1)
+        .put("app", "RoutMeShort").put("developer", "Houtenhuiz Development Studio").put("version", 1)
         .put("trips", Json.array(_trips.value, Json::trip)).put("places", Json.array(_places.value, Json::place))
         .put("log", Json.array(_log.value, Json::log)).put("visits", Json.array(_visits.value, Json::visit)).put("slips", slips.json()).put("checks", checks.json()).put("invoices", invoices.json()).put("settings", Json.settings(_settings.value.copy(orsKey = "")))
         .toString(1)
@@ -221,7 +221,7 @@ class Store private constructor(private val context: Context) {
     /** Merges a backup into what is already here. Items in the backup win when both have the same one. */
     fun restore(text: String): Int {
         val o = JSONObject(text)
-        require(o.optString("app") == "Route Me Short")
+        require(o.optString("app") in setOf("RoutMeShort", "Route Me Short")) // backups from before the new name still restore
         val t = Json.list(o.getJSONArray("trips"), Json::trip)
         val p = Json.list(o.getJSONArray("places"), Json::place)
         val g = Json.list(o.getJSONArray("log"), Json::log)

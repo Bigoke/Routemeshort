@@ -99,7 +99,7 @@ class CarScreen(c: CarContext) : Screen(c) {
                 runCatching { NavSession.start(carContext, t.id, today) }.onFailure { CarToast.makeText(carContext, tr("Start this route on your phone first."), CarToast.LENGTH_LONG).show() }
             }.build())
         }
-        return ListTemplate.Builder().setTitle("Route Me Short").setHeaderAction(Action.APP_ICON).setSingleList(items.build()).build()
+        return ListTemplate.Builder().setTitle("RoutMeShort").setHeaderAction(Action.APP_ICON).setSingleList(items.build()).build()
     }
 
     private fun button(t: String, f: () -> Unit) = Action.Builder().setTitle(tr(t)).setOnClickListener { f() }.build()

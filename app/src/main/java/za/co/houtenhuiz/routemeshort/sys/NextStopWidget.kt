@@ -44,7 +44,7 @@ class NextStopWidget : AppWidgetProvider() {
             val v = RemoteViews(c.packageName, R.layout.widget_next)
             val day = t?.days()?.firstOrNull { d -> d >= today && t.stopsOn(d).any { it.active && !it.closed } }
             if (t == null || day == null) {
-                v.setTextViewText(R.id.w_title, "Route Me Short"); v.setTextViewText(R.id.w_stop, tr("No route planned")); v.setTextViewText(R.id.w_info, tr("Tap to plan one")); v.setViewVisibility(R.id.w_go, View.GONE)
+                v.setTextViewText(R.id.w_title, "RoutMeShort"); v.setTextViewText(R.id.w_stop, tr("No route planned")); v.setTextViewText(R.id.w_info, tr("Tap to plan one")); v.setViewVisibility(R.id.w_go, View.GONE)
             } else {
                 val start = NavSession.dayStart(day)
                 val tf = if (t.mode == TravelMode.WALK) Traffic.NONE else Traffic(s.basePercent, s.peakPercent, LocalDate.ofEpochDay(day).dayOfWeek.value <= 5)

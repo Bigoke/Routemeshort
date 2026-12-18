@@ -105,7 +105,7 @@ fun AppRoot(vm: AppViewModel) {
             vm.message?.let { m -> AlertDialog({ vm.message = null }, text = { Text(m) }, confirmButton = { TextButton({ vm.message = null }) { Text("Got it") } }) }
             if (leaving) {
                 val close = { (context as? Activity)?.finish(); Unit }
-                if (now == null) AskDialog("Close Route Me Short?", "Your routes are saved.", "Close", { leaving = false }, close)
+                if (now == null) AskDialog("Close RoutMeShort?", "Your routes are saved.", "Close", { leaving = false }, close)
                 else AlertDialog({ leaving = false }, title = { Text("You're still navigating", style = MaterialTheme.typography.titleLarge) }, text = { Text("Keep the sounds going in the background, or end navigation and close the app?") },
                     confirmButton = { TextButton({ leaving = false; close() }) { Text("Keep going") } }, dismissButton = { Row { TextButton({ leaving = false; NavSession.stop(); close() }) { Text("End and close") }; TextButton({ leaving = false }) { Text("Cancel") } } })
             }
@@ -151,7 +151,7 @@ private fun Home(vm: AppViewModel) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Raw("Route Me Short", style = MaterialTheme.typography.headlineMedium)
+                        Raw("RoutMeShort", style = MaterialTheme.typography.headlineMedium)
                         vm.local?.let { l ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(icon(Weather.sky(l.hour.code)), null, Modifier.size(18.dp), tint = c.primary); Spacer(Modifier.width(7.dp))

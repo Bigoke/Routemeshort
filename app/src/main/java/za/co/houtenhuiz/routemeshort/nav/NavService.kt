@@ -73,7 +73,7 @@ class NavService : Service() {
     }
 
     private fun note(text: String, running: Boolean = true): Notification = NotificationCompat.Builder(this, CH)
-        .setSmallIcon(R.drawable.ic_nav).setContentTitle("Route Me Short").setContentText(text)
+        .setSmallIcon(R.drawable.ic_nav).setContentTitle("RoutMeShort").setContentText(text)
         .setOngoing(running).setAutoCancel(!running).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_NAVIGATION)
         .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE))
         .build()

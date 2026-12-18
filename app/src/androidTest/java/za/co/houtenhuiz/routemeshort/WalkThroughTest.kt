@@ -247,6 +247,8 @@ class WalkThroughTest {
         // Backup and restore
         val zip = java.io.ByteArrayOutputStream(); vm.store.backupZip(zip); rule.runOnUiThread { vm.store.removeTrip(id); assertEquals(1, vm.store.restoreAny(zip.toByteArray().inputStream())) }
         assertEquals(7, vm.store.trip(id)!!.stops.size)
+        // A backup made before the app was renamed still restores
+        rule.runOnUiThread { val old = vm.store.backup().replace("\"RoutMeShort\"", "\"Route Me Short\""); vm.store.removeTrip(id); assertEquals(1, vm.store.restore(old)) }; assertEquals(7, vm.store.trip(id)!!.stops.size)
         Tasks.await(fused.setMockMode(false))
         // Pause a route halfway and carry on tomorrow
         rule.runOnUiThread { vm.store.editSettings { it.copy(lang = za.co.houtenhuiz.routemeshort.data.AppLang.ENGLISH, askedBattery = true) }; vm.copyTrip(done, "Friday round", LocalDate.now().toEpochDay(), done.stops.map { it.id }.toSet(), "car", "anna") }

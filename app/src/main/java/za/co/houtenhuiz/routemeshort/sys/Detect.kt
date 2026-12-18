@@ -92,7 +92,7 @@ class DetectService : Service() {
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         Lang.use(Store.get(this).settings.value.lang)
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("drive", "Noticed drives", NotificationManager.IMPORTANCE_LOW))
-        val n = NotificationCompat.Builder(this, "drive").setSmallIcon(R.drawable.ic_nav).setContentTitle("Route Me Short").setContentText(tr("Recording this drive for your logbook")).setOngoing(true).setContentIntent(Notes.open(this, Notes.LOG, 3)).build()
+        val n = NotificationCompat.Builder(this, "drive").setSmallIcon(R.drawable.ic_nav).setContentTitle("RoutMeShort").setContentText(tr("Recording this drive for your logbook")).setOngoing(true).setContentIntent(Notes.open(this, Notes.LOG, 3)).build()
         try { ServiceCompat.startForeground(this, 3, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) } catch (e: Exception) { android.util.Log.w("Detect", "$e"); stopSelf(); return START_NOT_STICKY }
         if (running) return START_NOT_STICKY
         if (!Locator.allowed(this)) { stopSelf(); return START_NOT_STICKY }

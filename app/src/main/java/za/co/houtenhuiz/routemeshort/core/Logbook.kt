@@ -50,7 +50,7 @@ object Logbook {
             add(b("Estimate from actual costs")); actual.byKind.forEach { (k, v) -> add(k.label + " (R)", cents(v)) }; add("Wear and tear, value over seven years (R)", cents(actual.wear))
             add("Business part (%)", Math.round(actual.share * 1000) / 10.0); add("Estimated cost of business travel (R)", cents(actual.rand)); add("Only slips saved in the app are counted. Keep the slips themselves."); add()
         }
-        add("Made with Route Me Short by Houtenhuiz Development Studio. Check it before you submit it to SARS.")
+        add("Made with RoutMeShort by Houtenhuiz Development Studio. Check it before you submit it to SARS.")
         return SheetWriter().sheet("Summary", listOf(38, 26), sum).sheet("Logbook", listOf(12, 12, 12, 11, 11, 30, 30, 30, 13, 16) + if (many) listOf(22) else emptyList(), bookRows).let { w ->
             if (costs.isEmpty()) w else w.sheet("Slips", listOf(12, 24, 28, 12, 10, 12, 30), listOf(listOf("Date", "Kind", "Supplier", "Amount (R)", "Litres", "Odometer", "Note").map { b(it) }) + costs.sortedBy { it.date }.map { listOf(LocalDate.ofEpochDay(it.date), it.kind.label, it.supplier, it.amount, it.litres.takeIf { x -> x > 0 }, it.odometer.takeIf { x -> x > 0 }, it.note) })
         }.bytes()

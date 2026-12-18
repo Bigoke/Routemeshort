@@ -64,7 +64,7 @@ fun Welcome(vm: AppViewModel) {
             }
             Spacer(Modifier.height(30.dp))
             Text("Welcome to", color = Pale, style = MaterialTheme.typography.titleMedium)
-            Raw("Route Me Short", color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+            Raw("RoutMeShort", color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text("Every stop of your day, the shortest way round.", color = Pale, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(32.dp))
@@ -239,7 +239,7 @@ fun KeepAliveDialog(vm: AppViewModel, onClose: () -> Unit, onGo: () -> Unit) {
     AlertDialog({ vm.store.editSettings { it.copy(askedBattery = true) }; onClose() },
         icon = { Icon(Icons.Rounded.BatteryChargingFull, null) },
         title = { Text("Keep going with the screen off?", style = MaterialTheme.typography.titleLarge) },
-        text = { Text("To save battery, the phone may close the app once the screen is off, and navigation stops. Allow Route Me Short to keep running while you navigate. It uses battery only during a route.") },
+        text = { Text("To save battery, the phone may close the app once the screen is off, and navigation stops. Allow RoutMeShort to keep running while you navigate. It uses battery only during a route.") },
         confirmButton = { TextButton({ vm.store.editSettings { it.copy(askedBattery = true) }; KeepAlive.ask(context); onGo() }) { Text("Allow") } },
         dismissButton = { TextButton({ vm.store.editSettings { it.copy(askedBattery = true) }; onGo() }) { Text("Not now") } })
 }

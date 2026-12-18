@@ -1,4 +1,4 @@
-name: Build Route Me Short
+name: Build RoutMeShort
 
 on:
   push:
@@ -58,13 +58,13 @@ jobs:
       - name: Name APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/Route-Me-Short-v1.5.${{ github.run_number }}.apk
+          cp app/build/outputs/apk/release/app-release.apk out/RoutMeShort-v1.5.${{ github.run_number }}.apk
 
       - name: Publish release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Route Me Short 1.5.${{ github.run_number }}
-          body: Route Me Short, the multi-stop route planner, by Houtenhuiz Development Studio. Signed release APK.
+          name: RoutMeShort 1.5.${{ github.run_number }}
+          body: RoutMeShort, the multi-stop route planner, by Houtenhuiz Development Studio. Signed release APK.
           files: out/*.apk

@@ -53,7 +53,7 @@ fun SettingsScreen(vm: AppViewModel) {
         if (u != null) scope.launch { vm.message = if (withContext(Dispatchers.IO) { runCatching { vm.store.backupZip(context.contentResolver.openOutputStream(u)!!) }.isSuccess }) "Backup saved." else "Couldn't save the backup. Try another folder." }
     }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
-        if (u != null) scope.launch { vm.message = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(u)!!.use { vm.store.restoreAny(it) } } }.fold({ tr("Backup restored. Routes in it: {0}.", it) }, { "That file isn't a Route Me Short backup." }) }
+        if (u != null) scope.launch { vm.message = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(u)!!.use { vm.store.restoreAny(it) } } }.fold({ tr("Backup restored. Routes in it: {0}.", it) }, { "That file isn't a RoutMeShort backup." }) }
     }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->
         if (u != null) {
@@ -124,7 +124,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 Line(Icons.Rounded.CloudSync, "Daily backup", if (s.backupFolder == null) "Choose a folder to switch it on" else if (s.lastBackup == 0L) "On, no backup yet" else tr("Last saved {0}", Instant.ofEpochMilli(s.lastBackup).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))), onClick = { folder.launch(null) }) {
                     if (s.backupFolder != null) IconButton({ set { it.copy(backupFolder = null) } }) { Icon(Icons.Rounded.Close, tr("Switch off")) }
                 }
-                Line(Icons.Rounded.Save, "Save a backup now", "Everything, photos and signatures included", onClick = { save.launch("Route Me Short backup.zip") })
+                Line(Icons.Rounded.Save, "Save a backup now", "Everything, photos and signatures included", onClick = { save.launch("RoutMeShort backup.zip") })
                 Line(Icons.Rounded.Restore, "Restore a backup", onClick = { load.launch(arrayOf("*/*")) })
                 Line(Icons.Rounded.DownloadForOffline, "Offline maps", if (maps == 0) "Save one from a route's menu" else if (maps == 1) "1 saved. Tap to delete." else tr("{0} saved. Tap to delete.", maps), onClick = { if (maps > 0) ask = "maps" })
                 Line(Icons.Rounded.Info, "About", "Houtenhuiz Development Studio", onClick = { vm.open(Screen.About) })
@@ -280,7 +280,7 @@ fun AboutScreen(vm: AppViewModel) {
     val context = LocalContext.current; val link = LocalUriHandler.current; val soft = MaterialTheme.colorScheme.onSurfaceVariant
     Page("About", { vm.back() }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            Column(Modifier.padding(20.dp)) { Text("Route Me Short", style = MaterialTheme.typography.headlineMedium); Raw("Version ${BuildConfig.VERSION_NAME}", color = soft) }
+            Column(Modifier.padding(20.dp)) { Text("RoutMeShort", style = MaterialTheme.typography.headlineMedium); Raw("Version ${BuildConfig.VERSION_NAME}", color = soft) }
             Row(Modifier.padding(20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.studio_logo), "Houtenhuiz Development Studio logo", Modifier.size(72.dp)); Spacer(Modifier.width(18.dp))
                 Column { Text("Developed by"); Text("Houtenhuiz Development Studio", style = MaterialTheme.typography.titleMedium); Text("Bloemfontein, South Africa", color = soft) }

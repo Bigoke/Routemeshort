@@ -25,14 +25,14 @@ class DailyWork(context: Context, p: WorkerParameters) : CoroutineWorker(context
 
 object Backup {
     private const val KEEP = 7
-    private val ours = Regex("""Route Me Short \d{4}-\d{2}-\d{2}( \(\d+\))?\.zip""")
+    private val ours = Regex("""(?:RoutMeShort|Route Me Short) \d{4}-\d{2}-\d{2}( \(\d+\))?\.zip""")
 
     /** Writes today's file and keeps the last seven. Only files with our own name are ever removed. */
     fun run(c: Context): Boolean = runCatching {
         val store = Store.get(c); val r = c.contentResolver
         val tree = Uri.parse(store.settings.value.backupFolder ?: return false)
         val dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val name = "Route Me Short ${LocalDate.now()}.zip"
+        val name = "RoutMeShort ${LocalDate.now()}.zip"
         val before = list(c, tree)
         val file = DocumentsContract.createDocument(r, dir, "application/zip", "$name.part") ?: return false
         r.openOutputStream(file)!!.use { store.backupZip(it) }

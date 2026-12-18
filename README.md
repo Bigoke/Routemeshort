@@ -1,4 +1,4 @@
-# Route Me Short
+# RoutMeShort
 
 Android app that finds the best order to visit any number of addresses, shows the arrival time at every stop, and guides you there with a minimalist arrow.
 

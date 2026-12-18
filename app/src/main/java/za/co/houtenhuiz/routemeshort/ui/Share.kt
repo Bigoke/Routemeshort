@@ -93,7 +93,7 @@ object Share {
         val k get() = page!!.canvas
         fun foot() {
             ContextCompat.getDrawable(c, R.drawable.studio_logo)?.apply { setBounds(m.toInt(), h - 46, m.toInt() + 20, h - 26); draw(k) }
-            k.drawText("Route Me Short by Houtenhuiz Development Studio", m + 28, h - 32f, soft)
+            k.drawText("RoutMeShort by Houtenhuiz Development Studio", m + 28, h - 32f, soft)
             val pn = tr("Page {0}", n); k.drawText(pn, w - m - soft.measureText(pn), h - 32f, soft); doc.finishPage(page); page = null
         }
         fun next() { if (page != null) foot(); n++; page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, n).create()); y = 56f }
@@ -280,7 +280,7 @@ object Share {
         fun foot() {
             val k = page!!.canvas
             ContextCompat.getDrawable(c, R.drawable.studio_logo)?.apply { setBounds(m.toInt(), h - 46, m.toInt() + 20, h - 26); draw(k) }
-            k.drawText("Route Me Short by Houtenhuiz Development Studio", m + 28, h - 32f, soft)
+            k.drawText("RoutMeShort by Houtenhuiz Development Studio", m + 28, h - 32f, soft)
             val pn = tr("Page {0}", n); k.drawText(pn, w - m - soft.measureText(pn), h - 32f, soft)
             doc.finishPage(page)
         }
