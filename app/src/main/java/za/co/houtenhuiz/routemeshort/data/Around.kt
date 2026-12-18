@@ -39,12 +39,19 @@ class WeatherService {
     }
 }
 
-enum class Kind(val label: String, val filter: String, val tags: List<String>) {
+enum class Kind(val label: String, val filters: List<String>, val tags: List<String>) {
+    constructor(label: String, filter: String, tags: List<String>) : this(label, listOf(filter), tags)
+    val filter get() = filters.first()
+
     FUEL("Fuel", "[amenity=fuel]", listOf("amenity:fuel")),
     FOOD("Food", "[amenity~\"^(restaurant|fast_food|cafe)$\"]", listOf("amenity:restaurant", "amenity:fast_food", "amenity:cafe")),
     SHOPS("Shops", "[shop~\"^(supermarket|convenience|mall|department_store|bakery|butcher|hardware|doityourself|general|clothes)$\"]", listOf("shop:supermarket", "shop:convenience", "shop:mall", "shop:hardware", "shop:bakery", "shop:butcher")),
     SLEEP("Sleep", "[tourism~\"^(hotel|guest_house|motel|hostel|chalet|apartment|camp_site)$\"]", listOf("tourism:hotel", "tourism:guest_house", "tourism:motel", "tourism:hostel", "tourism:chalet")),
     CASH("Cash", "[amenity~\"^(atm|bank)$\"]", listOf("amenity:atm", "amenity:bank")),
+    FUN("Things to do", listOf("[tourism~\"^(attraction|museum|gallery|zoo|theme_park|viewpoint|aquarium)$\"]", "[amenity~\"^(cinema|theatre|arts_centre|casino)$\"]", "[leisure~\"^(water_park|amusement_arcade|bowling_alley|nature_reserve|miniature_golf)$\"][name]", "[historic~\"^(castle|monument|ruins|fort|archaeological_site)$\"][name]"),
+        listOf("tourism:attraction", "tourism:museum", "tourism:gallery", "tourism:zoo", "tourism:theme_park", "tourism:viewpoint", "amenity:cinema", "amenity:theatre", "historic:castle", "historic:monument")),
+    TRANSIT("Transport", listOf("[railway~\"^(station|halt)$\"]", "[aeroway=aerodrome][iata]", "[amenity~\"^(bus_station|ferry_terminal|taxi)$\"]", "[highway=bus_stop][name]", "[railway=tram_stop]"),
+        listOf("railway:station", "railway:halt", "aeroway:aerodrome", "amenity:bus_station", "amenity:ferry_terminal", "highway:bus_stop", "railway:tram_stop")),
     HELP("Help", "[amenity~\"^(hospital|clinic|doctors|pharmacy|police)$\"]", listOf("amenity:hospital", "amenity:clinic", "amenity:doctors", "amenity:pharmacy", "amenity:police")),
 }
 
@@ -81,7 +88,7 @@ object Nearby {
     }
 
     private suspend fun ask(kind: Kind, at: LatLng, radius: Int): List<Spot> {
-        val q = "[out:json][timeout:20];nwr(around:$radius,${f(at.lat)},${f(at.lng)})${kind.filter};out center tags 150;"
+        val q = "[out:json][timeout:20];(" + kind.filters.joinToString("") { "nwr(around:$radius,${f(at.lat)},${f(at.lng)})$it;" } + ");out center tags 150;"
         var last: Exception? = null
         for (i in servers.indices) {
             val k = (best + i) % servers.size
@@ -102,7 +109,7 @@ object Nearby {
             val c = e.optJSONObject("center") ?: e
             if (!c.has("lat")) return@mapNotNull null
             fun s(vararg k: String) = k.firstNotNullOfOrNull { t.optString(it).takeIf { v -> v.isNotBlank() } }.orEmpty()
-            val type = s("amenity", "shop", "tourism").replace('_', ' ').replaceFirstChar { it.uppercase() }
+            val type = s("aeroway", "railway", "amenity", "shop", "tourism", "historic", "leisure", "highway").replace("aerodrome", "airport").replace("bus stop", "Bus stop").replace("halt", "station").replace('_', ' ').replaceFirstChar { it.uppercase() }
             val p = LatLng(c.getDouble("lat"), c.getDouble("lon"))
             Spot(s("name", "brand", "operator").ifBlank { type }, type, listOf(listOf(s("addr:housenumber"), s("addr:street")).filter { it.isNotBlank() }.joinToString(" "), s("addr:suburb"), s("addr:city")).filter { it.isNotBlank() }.joinToString(", "),
                 s("phone", "contact:phone", "contact:mobile").substringBefore(';'), s("opening_hours"), s("website", "contact:website"), p, Geo.distance(at, p))

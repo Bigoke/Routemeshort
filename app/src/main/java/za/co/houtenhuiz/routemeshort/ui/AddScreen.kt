@@ -110,7 +110,8 @@ fun AddScreen(vm: AppViewModel, s: Screen.Add) {
                             Line(Icons.Rounded.Map, "Pick on the map", onClick = { map() })
                             if (many) Line(Icons.Rounded.ContentPaste, "Paste a list", "One address per line", onClick = { paste = true })
                             if (many) Line(Icons.Rounded.TableChart, "Import from Excel or CSV", "Address, name, phone and times in columns", onClick = { runCatching { file.launch(arrayOf("*/*")) } })
-                            if (many) Line(Icons.Rounded.LocalGasStation, "Fuel, food, shops or sleep", "Places close to you", onClick = { vm.open(Screen.NearbyView(za.co.houtenhuiz.routemeshort.data.Kind.FUEL)) })
+                            if (many) Line(Icons.Rounded.LocalGasStation, "Nearby places", "Fuel, food, sleep, things to do, transport", onClick = { vm.open(Screen.NearbyView(za.co.houtenhuiz.routemeshort.data.Kind.FUEL)) })
+                            if (s.target == Purpose.STOP) Line(Icons.Rounded.ConfirmationNumber, "Scan a ticket or booking", "A train, bus or flight, a hotel or an appointment, with its booked time", onClick = { vm.open(Screen.Scan(s.tripId)) })
                             Line(Icons.Rounded.Contacts, "From contacts", onClick = {
                                 runCatching { contact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_URI)) }.onFailure { vm.message = "No contacts app was found." }
                             })

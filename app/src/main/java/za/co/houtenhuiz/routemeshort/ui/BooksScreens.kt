@@ -40,6 +40,7 @@ fun rand(x: Double): String = "R" + "%,.2f".format(Locale.US, x).replace(",", " 
 
 fun icon(s: Spend): ImageVector = when (s) {
     Spend.FUEL -> Icons.Rounded.LocalGasStation; Spend.REPAIR -> Icons.Rounded.Build; Spend.TYRES -> Icons.Rounded.TripOrigin; Spend.LICENCE -> Icons.Rounded.Badge; Spend.INSURANCE -> Icons.Rounded.Shield
+    Spend.TICKET -> Icons.Rounded.ConfirmationNumber; Spend.STAY -> Icons.Rounded.Hotel
     Spend.FINANCE -> Icons.Rounded.AccountBalance; Spend.TOLL -> Icons.Rounded.Toll; Spend.PARKING -> Icons.Rounded.LocalParking; Spend.OTHER -> Icons.Rounded.ReceiptLong
 }
 
@@ -57,8 +58,8 @@ private fun Hero(top: String, main: String, under: String) = Column(Modifier.pad
 fun SlipsScreen(vm: AppViewModel) {
     val s by vm.store.settings.collectAsStateWithLifecycle(); val all by vm.store.slips.all.collectAsStateWithLifecycle(); val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope(); val context = LocalContext.current; var reading by remember { mutableStateOf(false) }
-    var car by remember { mutableStateOf(s.car?.id) }; val v = s.vehicles.firstOrNull { it.id == car } ?: s.car
-    val mine = all.filter { v == null || (it.vehicle ?: s.vehicles.first().id) == v.id }
+    var car by remember { mutableStateOf(s.car?.id) }; val travel = car == "travel"; val v = if (travel) null else s.vehicles.firstOrNull { it.id == car } ?: s.car
+    val mine = all.filter { if (travel) it.travel else !it.travel && (v == null || (it.vehicle ?: s.vehicles.first().id) == v.id) }
     fun take(f: String) = scope.launch {
         reading = true; val r = SlipScan.read(context, File(vm.store.photos, f)); reading = false
         vm.newSlip(Expense(vehicle = v?.id, date = (r?.date?.takeIf { it <= LocalDate.now() && it > LocalDate.now().minusYears(2) } ?: LocalDate.now()).toEpochDay(), kind = if (r == null || r.fuel) Spend.FUEL else Spend.REPAIR, amount = r?.amount ?: 0.0, litres = r?.litres ?: 0.0, odometer = r?.odometer ?: 0.0, supplier = r?.supplier.orEmpty(), photo = f))
@@ -73,11 +74,12 @@ fun SlipsScreen(vm: AppViewModel) {
         }
     }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (s.vehicles.size > 1) item { Chips(s.vehicles.map { it.id to it.title }, v?.id) { car = it } }
+            if (s.vehicles.isNotEmpty() || all.any { it.travel }) item { Chips(s.vehicles.map { it.id to it.title } + ("travel" to tr("Tickets and stays")), if (travel) "travel" else v?.id) { car = it } }
+            item { TextButton({ vm.open(Screen.Scan()) }, Modifier.padding(12.dp, 0.dp)) { Icon(Icons.Rounded.ConfirmationNumber, null); Spacer(Modifier.width(8.dp)); Text("Scan a ticket or booking") } }
             if (reading) item { Column(Modifier.padding(24.dp, 10.dp)) { Text("Reading the slip"); Spacer(Modifier.height(8.dp)); LinearProgressIndicator(Modifier.fillMaxWidth()) } }
             item {
                 val year = Logbook.year(LocalDate.now()); val y = mine.filter { Logbook.year(LocalDate.ofEpochDay(it.date)) == year }
-                Hero(tr("Tax year {0}", year), rand(y.sumOf { it.amount }), if (y.isEmpty()) "" else tr("{0} slips", y.size) + DOT + tr("{0} on fuel", rand(y.filter { it.kind == Spend.FUEL }.sumOf { it.amount })))
+                Hero(tr("Tax year {0}", year), rand(y.filter { it.currency.isBlank() }.sumOf { it.amount }) + y.filter { it.currency.isNotBlank() }.groupBy { it.currency }.entries.joinToString("") { (k, l) -> "  +  " + money(l.sumOf { it.amount }, k) }, if (y.isEmpty()) "" else tr("{0} slips", y.size) + DOT + tr("{0} on fuel", rand(y.filter { it.kind == Spend.FUEL }.sumOf { it.amount })))
             }
             val real = Costs.measured(mine)
             if (real != null && v != null) item {
@@ -86,12 +88,12 @@ fun SlipsScreen(vm: AppViewModel) {
             item { TextButton({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.padding(12.dp, 6.dp)) { Icon(Icons.Rounded.Photo, null); Spacer(Modifier.width(8.dp)); Text("Read a photo you already have") } }
             if (mine.isEmpty()) item { Text("Photograph a fuel or repair slip. The app reads the amount, litres and date, and you check them.", Modifier.padding(24.dp, 4.dp), color = c.onSurfaceVariant) }
             mine.sortedByDescending { it.date }.groupBy { YearMonth.from(LocalDate.ofEpochDay(it.date)) }.forEach { (m, l) ->
-                item { Row(Modifier.fillMaxWidth().padding(24.dp, 18.dp, 24.dp, 6.dp)) { Raw(Say.months[m.monthValue - 1] + " " + m.year, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant); Raw(rand(l.sumOf { it.amount }), style = MaterialTheme.typography.titleSmall) } }
+                item { Row(Modifier.fillMaxWidth().padding(24.dp, 18.dp, 24.dp, 6.dp)) { Raw(Say.months[m.monthValue - 1] + " " + m.year, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant); Raw(rand(l.filter { it.currency.isBlank() }.sumOf { it.amount }), style = MaterialTheme.typography.titleSmall) } }
                 items(l, key = { it.id }) { e ->
                     Row(Modifier.fillMaxWidth().clickable { vm.open(Screen.SlipView(e.id)) }.padding(20.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Badge(icon(e.kind)); Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) { Raw(e.supplier.ifBlank { tr(e.kind.label) }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge); Raw(listOfNotNull(date(e.date), tr(e.kind.label).takeIf { e.supplier.isNotBlank() }, e.litres.takeIf { it > 0 }?.let { "%.1f l".format(Locale.US, it) }).joinToString(DOT), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1) }
-                        if (e.amount > 0) Raw(rand(e.amount), style = MaterialTheme.typography.titleSmall) else Text("Fill in", color = c.tertiary, style = MaterialTheme.typography.titleSmall)
+                        if (e.amount > 0) Raw(money(e), style = MaterialTheme.typography.titleSmall) else Text("Fill in", color = c.tertiary, style = MaterialTheme.typography.titleSmall)
                     }
                 }
             }
@@ -111,7 +113,8 @@ fun SlipScreen(vm: AppViewModel, id: String) {
             e.photo?.let { StopPhoto(vm, it, Modifier.fillMaxWidth().padding(20.dp, 4.dp).height(if (big) 620.dp else 280.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { big = !big }, whole = true) }
             if (e.photo != null) Text("Compare the numbers with the photo; reading isn't perfect. Tap the photo to enlarge it.", Modifier.padding(24.dp, 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Chips(Spend.entries.map { it to tr(it.label) }, e.kind) { k -> set { it.copy(kind = k) } }
-            Edit("Amount (R)", num(e.amount), type = KeyboardType.Decimal) { x -> set { it.copy(amount = dec(x) ?: 0.0) } }
+            if (e.currency.isNotBlank()) Text(tr("Amount in {0}", e.currency), Modifier.padding(24.dp, 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Edit(if (e.currency.isBlank()) "Amount (R)" else "Amount", num(e.amount), type = KeyboardType.Decimal) { x -> set { it.copy(amount = dec(x) ?: 0.0) } }
             if (e.kind == Spend.FUEL) {
                 Row { Box(Modifier.weight(1f)) { Edit("Litres", num(e.litres), type = KeyboardType.Decimal) { x -> set { it.copy(litres = dec(x) ?: 0.0) } } }; Box(Modifier.weight(1f)) { Edit("Odometer (km)", num(e.odometer), type = KeyboardType.Number) { x -> set { it.copy(odometer = dec(x) ?: 0.0) } } } }
                 Group { Toggle(Icons.Rounded.LocalGasStation, "Filled to the top", "Needed to measure the real use", e.full) { x -> set { it.copy(full = x) } } }
@@ -120,7 +123,7 @@ fun SlipScreen(vm: AppViewModel, id: String) {
             Edit("Note", e.note, KeyboardCapitalization.Sentences, lines = 3) { x -> set { it.copy(note = x.trim()) } }
             Group(Modifier.padding(top = 8.dp)) {
                 Line(Icons.Rounded.CalendarMonth, "Date", date(e.date), onClick = { ask = "date" })
-                if (s.vehicles.size > 1) Line(Icons.Rounded.DirectionsCar, "Vehicle", (s.vehicles.firstOrNull { it.id == e.vehicle } ?: s.vehicles.first()).title, onClick = { ask = "car" })
+                if (s.vehicles.size > 1 && !e.travel) Line(Icons.Rounded.DirectionsCar, "Vehicle", (s.vehicles.firstOrNull { it.id == e.vehicle } ?: s.vehicles.first()).title, onClick = { ask = "car" })
             }
             if (!e.kind.running) Text("Not counted in the running costs for SARS.", Modifier.padding(24.dp, 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Cta("Save", Modifier.fillMaxWidth().padding(20.dp, 16.dp)) { vm.back() }

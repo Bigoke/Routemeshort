@@ -23,7 +23,7 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 enum class Field(val label: String) {
     TIME("Arrive between"), DATE("Date"), PRIORITY("Priority"), LOCK("Place in route"),
     CONTACT("Contact person"), PHONE("Phone"), EMAIL("Email"), NOTE("Note"),
-    LOAD("Weight"), TICKS("Tick list"), PARCELS("Parcels"), SIGN("Signature"), PHOTO("Photo")
+    BOOKED("Booked time"), LOAD("Weight"), TICKS("Tick list"), PARCELS("Parcels"), SIGN("Signature"), PHOTO("Photo")
 }
 
 data class Settings(

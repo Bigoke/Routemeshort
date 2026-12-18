@@ -47,6 +47,9 @@ data class Stop(
     val run: Run? = null,
     /** Weight of the load for this stop in kg. */
     val load: Double = 0.0,
+    /** A booked time (minutes after midnight) and how many minutes before it to be there. Sets the arrival window. */
+    val booked: Int? = null,
+    val early: Int = 10,
 ) {
     val closed get() = departedAt != null || skipped
     val active get() = !leftOut && !skipped
@@ -114,6 +117,9 @@ fun Trip.endStop(day: Long): Stop? = ends[day] ?: endPos()?.let { p ->
 fun Trip.target(id: String, day: Long): Stop? = if (id == END) endStop(day) else stops.firstOrNull { it.id == id }
 /** All stops are done, but the drive to the end point isn't. */
 fun Trip.headingBack(day: Long) = endPos() != null && ends[day]?.arrivedAt == null && stopsOn(day).let { l -> l.any { it.departedAt != null } && l.none { !it.closed && !it.leftOut } }
+
+/** Books the stop for a fixed time: you arrive [early] minutes before it, and the planner keeps that time. */
+fun Stop.book(at: Int?, early: Int = this.early): Stop = if (at == null) copy(booked = null, from = null, to = null) else (at - early).coerceAtLeast(0).let { t -> copy(booked = at, early = early, from = t, to = t) }
 
 const val START = "start"
 const val END = "end"

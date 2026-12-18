@@ -17,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import za.co.houtenhuiz.routemeshort.core.*
 import za.co.houtenhuiz.routemeshort.data.Hit
+import za.co.houtenhuiz.routemeshort.data.Kind
 import za.co.houtenhuiz.routemeshort.data.ThemeMode
 import za.co.houtenhuiz.routemeshort.nav.NavSession
 import za.co.houtenhuiz.routemeshort.ui.Share
@@ -251,6 +252,20 @@ class WalkThroughTest {
         // A backup made before the app was renamed still restores
         rule.runOnUiThread { val old = vm.store.backup().replace("\"RoutMeShort\"", "\"Route Me Short\""); vm.store.removeTrip(id); assertEquals(1, vm.store.restore(old)) }; assertEquals(7, vm.store.trip(id)!!.stops.size)
         Tasks.await(fused.setMockMode(false))
+        // A ticket read from a photo becomes a booked stop and a cost
+        val tb = android.graphics.Bitmap.createBitmap(900, 900, android.graphics.Bitmap.Config.ARGB_8888); val tc = android.graphics.Canvas(tb); tc.drawColor(android.graphics.Color.WHITE)
+        val ti = android.graphics.Paint(1).apply { textSize = 42f; typeface = android.graphics.Typeface.SANS_SERIF }
+        listOf("Intercape Mainliner", "Bloemfontein -> Cape Town", "Date: 2026-12-28", "Departs 19:30", "Ticket no 55821934", "Amount paid R650.00").forEachIndexed { i, x -> tc.drawText(x, 50f, 110f + i * 110, ti) }
+        val tf = java.io.File(vm.store.photos, "ticket.jpg"); tf.outputStream().use { tb.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+        val tk = TicketReader.read(kotlinx.coroutines.runBlocking { za.co.houtenhuiz.routemeshort.data.SlipScan.lines(ins.targetContext, tf) }!!); println("TICKET $tk")
+        assertEquals(Booking.BUS, tk.kind); assertEquals(19 * 60 + 30, tk.time); assertEquals(650.0, tk.amount ?: 0.0, 0.01)
+        rule.runOnUiThread { vm.open(Screen.Scan()) }; until { seen("Type it in instead") }; shot("scan"); rule.onNodeWithText("Type it in instead").performClick(); until { seen("Put it on a route") }; shot("scan-form")
+        rule.runOnUiThread { vm.back(); vm.addBooking(null, tk.date!!.toEpochDay(), Hit("Bloemfontein Bus Terminal", "Harvey Road, Bloemfontein", LatLng(-29.1196, 26.2161)), tk.kind, tk.time!!, tk.kind.early, "Intercape, Bloemfontein → Cape Town") }
+        until { seen("Bloemfontein Bus Terminal") }; shot("booked-stop", 2500); println("BOOKED ${vm.message}")
+        val bs = vm.store.trips.value.last().stops.single(); assertEquals(19 * 60 + 20, bs.from); assertEquals(19 * 60 + 30, bs.booked); rule.runOnUiThread { vm.message = null; vm.open(Screen.StopView(vm.store.trips.value.last().id, bs.id)) }; shot("booked-stop-edit")
+        rule.runOnUiThread { vm.store.removeTrip(vm.store.trips.value.last().id); vm.tab(Screen.Home) }; shot("home-tiles")
+        rule.runOnUiThread { vm.open(Screen.NearbyView(Kind.TRANSIT)) }; until(90_000) { seen("km") || seen("Couldn't reach") }; shot("nearby-transport", 3000)
+        rule.runOnUiThread { vm.back(); vm.open(Screen.NearbyView(Kind.FUN)) }; until(90_000) { seen("km") || seen("Couldn't reach") }; shot("nearby-fun", 3000); rule.runOnUiThread { vm.back() }
         // Pause a route halfway and carry on tomorrow
         rule.runOnUiThread { vm.store.editSettings { it.copy(lang = za.co.houtenhuiz.routemeshort.data.AppLang.ENGLISH, askedBattery = true) }; vm.copyTrip(done, "Friday round", LocalDate.now().toEpochDay(), done.stops.map { it.id }.toSet(), "car", "anna") }
         val fr = vm.store.trips.value.last(); at(home, 10f)

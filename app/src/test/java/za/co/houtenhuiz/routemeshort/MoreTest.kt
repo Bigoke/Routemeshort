@@ -198,4 +198,17 @@ class MoreTest {
         go(15.0, 600); assertFalse(s.over(t)); go(0.0, 240); assertFalse(s.over(t)); go(15.0, 300); val end = t; s.exit(t); go(1.0, 60); assertFalse(s.over(t + 60_000)); assertTrue(s.over(t + 125_000)); assertTrue(s.real); assertEquals(13_450.0, s.meters, 150.0); assertEquals(end.toDouble(), s.moved.toDouble(), 61_000.0)
         val w = TripSense(0); w.add(p, 10.0, 1); w.add(LatLng(p.lat + .001, p.lng), 10.0, 60_000); assertFalse(w.real)
     }
+
+    @Test fun readsTicketsAndBookings() {
+        val f = TicketReader.read(listOf("FlySafair", "BOARDING PASS", "Passenger BOTHA/ANNA MS", "Flight FA 212", "JNB → CPT", "Date 22 DEC 2026", "Departure 09:40   Boarding 09:00", "Gate A12  Seat 14C", "Booking ref: K7XQ2P", "Total fare R 1 249.00"))
+        assertEquals(Booking.FLIGHT, f.kind); assertEquals("JNB", f.from); assertEquals("CPT", f.to); assertEquals(9 * 60 + 40, f.time); assertEquals(d("2026-12-22"), f.date); assertEquals("K7XQ2P", f.ref); assertEquals(1249.0, f.amount!!, 1e-6); assertEquals("FlySafair", f.company); assertEquals(120, f.kind.early)
+        val t = TicketReader.read(listOf("Deutsche Bahn", "Online-Ticket", "Von  München Hbf", "Nach  Salzburg Hbf", "Fahrt am 14.07.2027", "Abfahrt 08:28  Ankunft 10:01", "Gleis 12", "Preis 39,90 €", "Auftragsnummer 834512776"))
+        assertEquals(Booking.TRAIN, t.kind); assertEquals("München Hbf", t.from); assertEquals("Salzburg Hbf", t.to); assertEquals(8 * 60 + 28, t.time); assertEquals(d("2027-07-14"), t.date); assertEquals(39.9, t.amount!!, 1e-6); assertEquals("EUR", t.currency)
+        val b = TicketReader.read(listOf("Intercape Mainliner", "Bloemfontein -> Cape Town", "Date: 2026-12-28", "Departs 19:30", "Ticket no 55821934", "Amount paid R650.00"))
+        assertEquals(Booking.BUS, b.kind); assertEquals("Bloemfontein", b.from); assertEquals("Cape Town", b.to); assertEquals(19 * 60 + 30, b.time); assertEquals(650.0, b.amount!!, 1e-6)
+        val h = TicketReader.read(listOf("Booking confirmation", "Hotel Sacher Wien", "Check-in: Fri 16 Jul 2027 from 15:00", "Check-out: Sun 18 Jul 2027", "2 nights", "Total price € 812.00", "Confirmation number 4421987"))
+        assertEquals(Booking.STAY, h.kind); assertEquals("Hotel Sacher Wien", h.from); assertEquals(15 * 60, h.time); assertEquals(d("2027-07-16"), h.date); assertEquals(812.0, h.amount!!, 1e-6)
+        val a = TicketReader.read(listOf("Appointment reminder", "Dr. J. van Wyk", "Medi-Clinic Bloemfontein", "Thursday 07/01/2027 at 09:00"))
+        assertEquals(Booking.APPOINTMENT, a.kind); assertEquals(9 * 60, a.time); assertEquals(d("2027-01-07"), a.date); assertEquals(10, a.kind.early)
+    }
 }

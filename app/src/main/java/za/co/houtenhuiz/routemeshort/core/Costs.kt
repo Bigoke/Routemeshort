@@ -6,14 +6,19 @@ import java.util.Locale
 /** [running] costs count towards an actual-cost claim; tolls and parking don't belong to the running cost of a vehicle. */
 enum class Spend(val label: String, val running: Boolean) {
     FUEL("Fuel", true), REPAIR("Service and repairs", true), TYRES("Tyres", true), LICENCE("Licence", true), INSURANCE("Insurance", true),
-    FINANCE("Finance charges or lease", true), TOLL("Toll", false), PARKING("Parking", false), OTHER("Other", false)
+    FINANCE("Finance charges or lease", true), TICKET("Ticket or fare", false), STAY("Accommodation", false), TOLL("Toll", false), PARKING("Parking", false), OTHER("Other", false)
 }
 
 /** A slip. Date is an epoch day; 0 means a number was not filled in. */
 data class Expense(
     val id: String = newId(), val vehicle: String? = null, val date: Long, val kind: Spend = Spend.FUEL, val amount: Double = 0.0,
     val litres: Double = 0.0, val odometer: Double = 0.0, val full: Boolean = true, val supplier: String = "", val note: String = "", val photo: String? = null,
-)
+    /** Empty for rand; a code such as EUR for a ticket bought abroad. */
+    val currency: String = "",
+) {
+    /** Tickets and stays belong to the trip, not to a vehicle. */
+    val travel get() = kind == Spend.TICKET || kind == Spend.STAY
+}
 
 object Costs {
     /** BDO Tax Guide 2026: for wear and tear the value of the vehicle is limited, and spread over seven years. */
@@ -61,7 +66,7 @@ object SlipReader {
     }
 
     private val money = Regex("""(?<![\d.,/])(\d{1,3}(?:[ ,]\d{3})+|\d+)[.,](\d{2,3})(?![\d/])""")
-    private fun numbers(s: String) = money.findAll(s).mapNotNull { m -> (m.groupValues[1].filter(Char::isDigit) + "." + m.groupValues[2]).toDoubleOrNull() }.toList()
+    internal fun numbers(s: String) = money.findAll(s).mapNotNull { m -> (m.groupValues[1].filter(Char::isDigit) + "." + m.groupValues[2]).toDoubleOrNull() }.toList()
 
     fun read(lines: List<String>): Slip {
         val low = lines.map { it.lowercase(Locale.ROOT) }
@@ -84,12 +89,64 @@ object SlipReader {
     }
 
     private fun String.num() = replace(',', '.').toDoubleOrNull()
-    private val names = listOf("jan", "feb", "mar", "apr", "may|mei", "jun", "jul", "aug", "sep", "oct|okt", "nov", "dec|des")
-    private fun date(s: String): LocalDate? {
+    private val names = listOf("jan|jän|janv|gen|ene", "feb|fév|fev|febr", "mar|mär|mrt|mars|maa", "apr|avr|abr", "may|mei|mai|mag", "jun|juin|giu", "jul|juil|lug", "aug|aoû|aou|ago", "sep|set|sept", "oct|okt|ott", "nov", "dec|des|dez|déc|dic")
+    internal fun date(s: String): LocalDate? {
         Regex("""(20\d\d)[-/.](\d{1,2})[-/.](\d{1,2})""").find(s)?.let { m -> return day(m.groupValues[1], m.groupValues[2], m.groupValues[3]) }
         Regex("""(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](20\d\d|\d\d)(?!\d)""").find(s)?.let { m -> return day(m.groupValues[3].let { if (it.length == 2) "20$it" else it }, m.groupValues[2], m.groupValues[1]) }
+        Regex("""(?<!\d)(\d{1,2})[ -]?([a-z]{3})[a-z]*\.?[ -]?(20\d\d|\d\d)?(?![\d:])""").findAll(s).firstNotNullOfOrNull { m -> val k = names.indexOfFirst { m.groupValues[2] in it.split('|') }; if (k < 0) null else day(m.groupValues[3].ifBlank { "${LocalDate.now().year}" }.let { if (it.length == 2) "20$it" else it }, "${k + 1}", m.groupValues[1]) }?.let { return it }
         Regex("""(?<!\d)(\d{1,2})[ -]([a-z]{3})[a-z]*[ -](20\d\d|\d\d)(?!\d)""").find(s)?.let { m -> val k = names.indexOfFirst { m.groupValues[2] in it.split('|') }; if (k >= 0) return day(m.groupValues[3].let { if (it.length == 2) "20$it" else it }, "${k + 1}", m.groupValues[1]) }
         return null
     }
     private fun day(y: String, m: String, d: String) = runCatching { LocalDate.of(y.toInt(), m.toInt(), d.toInt()) }.getOrNull()
+}
+
+/** A ticket or booking, read from a photo: a train, bus or flight, a hotel, or an appointment. */
+enum class Booking(val label: String, val early: Int) { FLIGHT("Flight", 120), TRAIN("Train", 15), BUS("Bus", 10), FERRY("Ferry", 30), STAY("Place to sleep", 0), APPOINTMENT("Appointment", 10), OTHER("Booking", 10) }
+
+data class Ticket(val kind: Booking, val from: String, val to: String, val date: LocalDate?, val time: Int?, val amount: Double?, val currency: String, val ref: String, val company: String) {
+    val transport get() = kind in listOf(Booking.FLIGHT, Booking.TRAIN, Booking.BUS, Booking.FERRY)
+}
+
+object TicketReader {
+    private fun has(l: List<String>, r: String) = l.any { Regex(r).containsMatchIn(it) }
+    private val clock = Regex("""(?<![\d:.])([01]?\d|2[0-3])[:h.]([0-5]\d)(?![\d:]|\.\d)""")
+    private val iata = Regex("""\b([A-Z]{3})\s*(?:-|–|—|→|->|>|to|TO|/)\s*([A-Z]{3})\b""")
+    private val arrow = Regex("""^\s*(.{2,40}?)\s*(?:→|->|–>|⟶|►|>|—|–| - | to | nach | naar | à | a )\s*(.{2,40}?)\s*$""", RegexOption.IGNORE_CASE)
+    private val companies = listOf("FlySafair", "Airlink", "SAA", "South African Airways", "Lift", "CemAir", "Gautrain", "Shosholoza Meyl", "Metrorail", "Intercape", "Greyhound", "Eldo", "Translux", "FlixBus", "Lufthansa", "KLM", "British Airways", "Emirates", "Qatar", "Ryanair", "easyJet", "Air France", "Deutsche Bahn", "DB", "SNCF", "Trenitalia", "Italo", "Eurostar", "ÖBB", "SBB", "NS", "Renfe", "Eurowings", "Vueling", "Wizz Air", "Turkish Airlines")
+
+    fun read(lines: List<String>): Ticket {
+        val low = lines.map { it.lowercase(Locale.ROOT) }
+        val kind = when {
+            has(low, """boarding|flight|gate\b|seat\b.*\d[a-k]\b|airline|airways|\bflt\b|vlug|flug|vol\b|vuelo""") || iata.containsMatchIn(lines.joinToString("\n")) -> Booking.FLIGHT
+            has(low, """ferry|veerboot|fähre""") -> Booking.FERRY
+            has(low, """\btrain|rail|platform|perron|gleis|\bcoach \d|carriage|wagon|\bice\b|tgv|bahn|sncf|trenitalia|renfe|eurostar|gautrain|shosholoza|metrorail|\bzug|\btrein""") -> Booking.TRAIN
+            has(low, """\bbus\b|flixbus|intercape|greyhound|eldo|translux|coach""") -> Booking.BUS
+            has(low, """check-?in|hotel|guest ?house|lodge|b&b|booking\.com|airbnb|nights?\b|nag(?:te)?\b|accommodation|verblyf""") -> Booking.STAY
+            has(low, """appointment|afspraak|\bdr\.?\s|doctor|dokter|dentist|tandarts|clinic|kliniek|consult""") -> Booking.APPOINTMENT
+            else -> Booking.OTHER
+        }
+        var from = ""; var to = ""
+        iata.find(lines.joinToString("\n"))?.let { from = it.groupValues[1]; to = it.groupValues[2] }
+        fun after(r: String) = lines.indices.firstNotNullOfOrNull { i -> Regex("""(?i)^\s*(?:$r)(?=[\s:.]|$)\s*[:.]?\s*(.*)$""").find(lines[i])?.groupValues?.get(1)?.trim()?.let { v -> v.replace(clock, "").trim().ifBlank { lines.getOrNull(i + 1)?.trim() } } }?.takeIf { it.isNotBlank() }
+        if (from.isBlank()) after("from|van|von|de|da|depart(?:ure)?(?: station)?|origin|vertrek")?.let { from = it }
+        if (to.isBlank()) after("to|na|nach|naar|à|a|arrival(?: station)?|destination|bestemming|aankoms")?.let { to = it }
+        if (from.isBlank()) lines.firstNotNullOfOrNull { l -> arrow.find(l)?.takeIf { m -> m.groupValues[1].any(Char::isLetter) && m.groupValues[2].any(Char::isLetter) && !clock.containsMatchIn(m.value) } }?.let { from = it.groupValues[1].trim(); to = it.groupValues[2].trim() }
+        if (kind == Booking.STAY || kind == Booking.APPOINTMENT || kind == Booking.OTHER) {
+            val place = lines.firstNotNullOfOrNull { l -> Regex("""(?i)^\s*(?:hotel|property|accommodation|address|adres|location|venue|plek)\s*:\s*(.+)$""").find(l)?.groupValues?.get(1) } ?: lines.firstOrNull { l -> l.count { it.isLetter() } >= 4 && !Regex("""(?i)confirm|booking|reserv|ticket|invoice|receipt|appointment|afspraak|date|datum|time|tyd|dear|thank""").containsMatchIn(l) }?.trim().orEmpty()
+            if (from.isBlank()) from = place; to = ""
+        }
+        // The time to be there: departure, check-in or the appointment, not boarding or arrival
+        val lead = Regex("""dep|vertrek|abfahrt|départ|partenza|salida|check-?in|appointment|afspraak|\btime|tyd|\bat\b|\bom\b""")
+        fun clockOf(m: MatchResult) = m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()
+        val times = low.indices.mapNotNull { i -> lead.find(low[i])?.let { k -> clock.find(lines[i], k.range.first)?.let(::clockOf) } } +
+            low.indices.filter { !has(listOf(low[it]), """arr|aankoms|ankunft|boarding""") }.flatMap { i -> clock.findAll(lines[i]).map(::clockOf) }
+        val time = times.firstOrNull() ?: if (kind == Booking.STAY) 14 * 60 else null
+        val date = low.firstNotNullOfOrNull { SlipReader.date(it) }
+        val currency = when { lines.any { "€" in it || Regex("""\bEUR\b""").containsMatchIn(it) } -> "EUR"; lines.any { "£" in it || "GBP" in it } -> "GBP"; lines.any { Regex("""US\$|\bUSD\b""").containsMatchIn(it) } -> "USD"; lines.any { "CHF" in it } -> "CHF"; else -> "" }
+        val totals = low.indices.filter { Regex("""total|totaal|amount|price|preis|prijs|prix|prezzo|precio|tarif|fare|prys|bedrag|betrag|paid|betaal""").containsMatchIn(low[it]) && !Regex("""vat|btw|tax|mwst""").containsMatchIn(low[it]) }.flatMap { i -> SlipReader.numbers(lines[i].replace(clock, " ")) + (lines.getOrNull(i + 1)?.let { SlipReader.numbers(it.replace(clock, " ")) } ?: emptyList()) }
+        val ref = lines.firstNotNullOfOrNull { l -> Regex("""(?i)(?:booking|reference|ref|pnr|confirmation|bevestiging|buchung|order|reservation|ticket)\s*(?:no\.?|number|nr\.?|code)?\s*[:#]?\s*([A-Z0-9]{5,12})\b""").find(l)?.groupValues?.get(1)?.takeIf { r -> r.any(Char::isDigit) || r.length == 6 } }.orEmpty()
+        val company = companies.firstOrNull { c -> lines.any { Regex("""(?i)\b${Regex.escape(c)}\b""").containsMatchIn(it) } }.orEmpty()
+        fun tidy(x: String) = x.trim(' ', ',', ':', '-').take(60)
+        return Ticket(kind, tidy(from), tidy(to), date, time, totals.maxOrNull(), currency, ref, company)
+    }
 }

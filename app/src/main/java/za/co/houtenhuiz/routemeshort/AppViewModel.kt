@@ -1,5 +1,6 @@
 package za.co.houtenhuiz.routemeshort
 
+import za.co.houtenhuiz.routemeshort.ui.bookedText
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -42,6 +43,7 @@ sealed interface Screen {
     data class VehicleView(val id: String) : Screen
     data class DriverView(val id: String) : Screen
     data object Setup : Screen
+    data class Scan(val tripId: String? = null) : Screen
     data object Slips : Screen
     data class SlipView(val id: String) : Screen
     data object Month : Screen
@@ -82,6 +84,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s is Screen.CheckView) store.checks.all.value.firstOrNull { c -> c.id == s.id && !c.done && c.items.all { it.ok == null } }?.let { store.checks.remove(it.id) }
         if (s is Screen.VehicleView && store.settings.value.vehicles.any { it.id == s.id && it.blank }) store.editSettings { x -> x.copy(vehicles = x.vehicles.filter { it.id != s.id }) }
         if (s is Screen.DriverView && store.settings.value.drivers.any { it.id == s.id && it.name.isBlank() }) store.editSettings { x -> x.copy(drivers = x.drivers.filter { it.id != s.id }) }
+    }
+
+    // ---- bookings
+
+    /** A ticket or booking as a stop with a fixed time, on the given route or on a new one. */
+    fun addBooking(tripId: String?, day: Long, h: Hit, kind: Booking, time: Int, early: Int, note: String) {
+        val s = Stop(name = h.name, address = h.address, pos = h.pos, visitMin = if (kind == Booking.APPOINTMENT || kind == Booking.OTHER) store.settings.value.defaultVisit else 0, note = note).book(time, early)
+        val t = tripId?.let { store.trip(it) } ?: newTrip(tr(kind.label) + ", " + h.name, store.trip(tripId ?: "")?.mode ?: TravelMode.DRIVE, day)
+        store.editTrip(t.id) { x -> x.copy(stops = x.stops + s.copy(date = if (day == x.date) null else day), optimised = x.optimised - day) }
+        tab(Screen.Home); open(Screen.TripView(t.id))
+        message = tr("Booked stop added: {0}.", listOfNotNull(h.name, bookedText(s)).joinToString(", "))
     }
 
     // ---- pausing a day
@@ -140,7 +153,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = store.settings.value; val first = s.vehicles.firstOrNull()?.id
         fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
         val moves = store.log.value.filter { !it.walking }.map { Moved(s.carOf(it), it.driver, it.startedAt, it.endedAt, it.meters, it.business) }
-        val slips = store.slips.all.value.map { it.copy(vehicle = it.vehicle ?: first) }
+        val slips = store.slips.all.value.filter { !it.travel }.map { it.copy(vehicle = it.vehicle ?: first) }
         val reports = store.trips.value.filter { it.mode == TravelMode.DRIVE }.flatMap { t -> t.startedAt.keys.map { d -> Triple(t.vehicle ?: first, t.driver, Reports.build(t, d, NavSession.dayStart(d))) } }
         fun rows(people: Boolean) = Monthly.build(m, people, moves, slips, reports, ::day).map { r -> (if (people) s.drivers.firstOrNull { it.id == r.id }?.name else s.vehicles.firstOrNull { it.id == r.id }?.title).orEmpty().ifBlank { tr(if (people) "No driver" else "No vehicle") } to r }
         return rows(false) to rows(true)

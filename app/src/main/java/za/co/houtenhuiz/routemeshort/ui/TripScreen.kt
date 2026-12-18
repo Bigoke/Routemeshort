@@ -144,7 +144,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
                         Box {
                             Round(Icons.Rounded.MoreVert, tr("More")) { menu = true }
                             DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem({ Text("Fuel, food, shops or sleep") }, { menu = false; vm.open(Screen.NearbyView(za.co.houtenhuiz.routemeshort.data.Kind.FUEL)) })
+                                DropdownMenuItem({ Text("Nearby places") }, { menu = false; vm.open(Screen.NearbyView(za.co.houtenhuiz.routemeshort.data.Kind.FUEL)) })
                                 DropdownMenuItem({ Text("Share trip sheet (PDF)") }, { menu = false; Share.pdf(context, trip, day, plan) }, enabled = plan.rows.isNotEmpty())
                                 DropdownMenuItem({ Text("Optimise again") }, { menu = false; vm.optimise(id, day) }, enabled = open.isNotEmpty())
                                 DropdownMenuItem({ Text("Save map for offline use") }, { menu = false; offline = 0f; OfflineMaps.save(context, trip.name, line.ifEmpty { markers.map { it.pos } }, dark, { offline = it }) { ok -> offline = null; vm.message = if (ok) "The map for this route is saved. It works without signal." else "Couldn't save the map. Check your connection and try again." } }, enabled = markers.isNotEmpty() && offline == null)
@@ -286,7 +286,7 @@ private fun StopRow(n: Int, r: Row, sky: Hour?, more: Boolean, onClick: () -> Un
         Column(Modifier.weight(1f)) {
             Raw("${if (r.estimated) "~" else ""}${Fmt.duration(r.driveSec)}\u2002·\u2002${Fmt.km(r.meters)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             Raw(s.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val info = listOfNotNull(tr("{0} visit", Fmt.duration(s.visitMin * 60.0)), window(s.from, s.to), if (r.wait > 60) tr("wait {0}", Fmt.duration(r.wait)) else null, s.contact.ifBlank { null },
+            val info = listOfNotNull(tr("{0} visit", Fmt.duration(s.visitMin * 60.0)), bookedText(s) ?: window(s.from, s.to), if (r.wait > 60) tr("wait {0}", Fmt.duration(r.wait)) else null, s.contact.ifBlank { null },
                 if (s.parcels.isNotEmpty()) (if (s.parcels.size == 1) tr("1 parcel") else tr("{0} parcels", s.parcels.size)) else null, if (s.load > 0) num(s.load) + " kg" else null).joinToString("\u2002·\u2002")
             Raw(info, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (s.approx && !s.closed) Text("Check this pin", style = MaterialTheme.typography.labelMedium, color = c.tertiary)

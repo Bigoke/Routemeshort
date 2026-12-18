@@ -88,6 +88,7 @@ fun AppRoot(vm: AppViewModel) {
                                 is Screen.VehicleView -> VehicleScreen(vm, s.id)
                                 is Screen.DriverView -> DriverScreen(vm, s.id)
                                 Screen.Setup -> SetupScreen(vm)
+                                is Screen.Scan -> ScanScreen(vm, s)
                                 Screen.Slips -> SlipsScreen(vm)
                                 is Screen.SlipView -> SlipScreen(vm, s.id)
                                 Screen.Month -> MonthScreen(vm)
@@ -170,8 +171,8 @@ private fun Home(vm: AppViewModel) {
                 Empty("Where do you need to be?", "Add every address in any order. You get the shortest way round and a time for each stop.") { Cta("New route", icon = Icons.Rounded.Add) { create = true } }
             } else item(key = first.id) { Hero(vm, first) }
             item {
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (k in listOf(Kind.FUEL, Kind.FOOD, Kind.SHOPS, Kind.SLEEP)) Surface({ vm.open(Screen.NearbyView(k)) }, Modifier.weight(1f), shape = RoundedCornerShape(18.dp), color = c.surfaceContainer) {
+                for (row in listOf(listOf(Kind.FUEL, Kind.FOOD, Kind.SLEEP), listOf(Kind.FUN, Kind.TRANSIT, Kind.SHOPS))) Row(Modifier.padding(16.dp, 0.dp, 16.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (k in row) Surface({ vm.open(Screen.NearbyView(k)) }, Modifier.weight(1f), shape = RoundedCornerShape(18.dp), color = c.surfaceContainer) {
                         Column(Modifier.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) { Badge(icon(k)); Spacer(Modifier.height(8.dp)); Text(k.label, style = MaterialTheme.typography.labelMedium) }
                     }
                 }
@@ -187,6 +188,7 @@ private fun Home(vm: AppViewModel) {
 
 fun icon(k: Kind): ImageVector = when (k) {
     Kind.FUEL -> Icons.Rounded.LocalGasStation; Kind.FOOD -> Icons.Rounded.Restaurant; Kind.SHOPS -> Icons.Rounded.ShoppingCart
+    Kind.FUN -> Icons.Rounded.Attractions; Kind.TRANSIT -> Icons.Rounded.Train
     Kind.SLEEP -> Icons.Rounded.Hotel; Kind.CASH -> Icons.Rounded.LocalAtm; Kind.HELP -> Icons.Rounded.LocalHospital
 }
 

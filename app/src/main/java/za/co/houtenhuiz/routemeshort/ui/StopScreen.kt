@@ -35,12 +35,12 @@ import java.util.Locale
 private fun icon(f: Field): ImageVector = when (f) {
     Field.TIME -> Icons.Rounded.Schedule; Field.DATE -> Icons.Rounded.CalendarMonth; Field.PRIORITY -> Icons.Rounded.Flag; Field.LOCK -> Icons.Rounded.Lock
     Field.CONTACT -> Icons.Rounded.Person; Field.PHONE -> Icons.Rounded.Phone; Field.EMAIL -> Icons.Rounded.Email; Field.NOTE -> Icons.AutoMirrored.Rounded.Notes; Field.PHOTO -> Icons.Rounded.Photo
-    Field.LOAD -> Icons.Rounded.Scale; Field.TICKS -> Icons.Rounded.Checklist; Field.PARCELS -> Icons.Rounded.Inventory2; Field.SIGN -> Icons.Rounded.Draw
+    Field.BOOKED -> Icons.Rounded.EventAvailable; Field.LOAD -> Icons.Rounded.Scale; Field.TICKS -> Icons.Rounded.Checklist; Field.PARCELS -> Icons.Rounded.Inventory2; Field.SIGN -> Icons.Rounded.Draw
 }
 
 private fun used(s: Stop, f: Field) = when (f) {
     Field.TIME -> s.from != null || s.to != null; Field.DATE -> s.date != null; Field.PRIORITY -> s.optional; Field.LOCK -> s.lock != Lock.NONE
-    Field.CONTACT -> s.contact.isNotBlank(); Field.PHONE -> s.phone.isNotBlank(); Field.EMAIL -> s.email.isNotBlank(); Field.LOAD -> s.load > 0; Field.TICKS -> s.ticks.isNotEmpty(); Field.PARCELS -> s.parcels.isNotEmpty(); Field.SIGN -> s.signature != null; Field.NOTE -> s.note.isNotBlank(); Field.PHOTO -> s.photo != null
+    Field.CONTACT -> s.contact.isNotBlank(); Field.PHONE -> s.phone.isNotBlank(); Field.EMAIL -> s.email.isNotBlank(); Field.BOOKED -> s.booked != null; Field.LOAD -> s.load > 0; Field.TICKS -> s.ticks.isNotEmpty(); Field.PARCELS -> s.parcels.isNotEmpty(); Field.SIGN -> s.signature != null; Field.NOTE -> s.note.isNotBlank(); Field.PHOTO -> s.photo != null
 }
 
 @Composable
@@ -93,7 +93,7 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
             }
             Line(Icons.Rounded.HourglassBottom, "Visit time") { Stepper(s.visitMin, 5, 0..720, { Fmt.duration(it * 60.0) }) { v -> set { it.copy(visitMin = v) } } }
 
-            for (f in Field.entries.filter { it in shown }) when (f) {
+            for (f in Field.entries.filter { it in shown && !(it == Field.TIME && s.booked != null) }) when (f) {
                 Field.TIME -> Line(icon(f), "Arrive between", window(s.from, s.to) ?: "Any time") {
                     TextButton({ ask = "from" }) { Text(s.from?.let { Fmt.clockMin(it) } ?: "From") }; TextButton({ ask = "to" }) { Text(s.to?.let { Fmt.clockMin(it) } ?: "Until") }
                 }
@@ -110,6 +110,13 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
                 Field.CONTACT -> Edit("Contact person", s.contact, KeyboardCapitalization.Words) { v -> set { it.copy(contact = v) } }
                 Field.PHONE -> Edit("Phone", s.phone, type = KeyboardType.Phone) { v -> set { it.copy(phone = v) } }
                 Field.EMAIL -> Edit("Email", s.email, type = KeyboardType.Email) { v -> set { it.copy(email = v.trim()) } }
+                Field.BOOKED -> Column {
+                    Line(icon(f), "Booked time", bookedText(s) ?: tr("For a doctor, a ticket or a check-in")) {
+                        TextButton({ ask = "booked" }) { Text(s.booked?.let { Fmt.clockMin(it) } ?: tr("Set")) }
+                        if (s.booked != null) IconButton({ set { it.book(null) } }) { Icon(Icons.Rounded.Close, tr("Remove")) }
+                    }
+                    if (s.booked != null) Line(Icons.Rounded.AlarmOn, "Be there early") { Stepper(s.early, 5, 0..240, { Fmt.duration(it * 60.0) }) { v -> set { it.book(it.booked, v) } } }
+                }
                 Field.LOAD -> Edit("Weight of the load (kg)", num(s.load), type = KeyboardType.Decimal) { v -> set { it.copy(load = dec(v) ?: 0.0) } }
                 Field.TICKS -> Ticks(s, ::set)
                 Field.PARCELS -> Parcels(vm, s, false, ::set)
@@ -144,6 +151,7 @@ fun StopScreen(vm: AppViewModel, at: Screen.StopView) {
         }
     }
     when (ask) {
+        "booked" -> TimeDialog("Booked time", s.booked ?: (9 * 60), null, { ask = "" }) { m -> set { it.book(m) } }
         "from" -> TimeDialog("Arrive from", s.from ?: (9 * 60), { set { it.copy(from = null) } }, { ask = "" }) { m -> set { it.copy(from = m, to = it.to?.coerceAtLeast(m)) } }
         "to" -> TimeDialog("Arrive no later than", s.to ?: ((s.from ?: (9 * 60)) + 60).coerceAtMost(1439), { set { it.copy(to = null) } }, { ask = "" }) { m -> set { it.copy(to = m, from = it.from?.coerceAtMost(m)) } }
         "date" -> DateDialog(s.date ?: trip.date, { ask = "" }) { d -> set { it.copy(date = d.takeIf { d != trip.date }) } }
