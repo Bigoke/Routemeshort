@@ -266,8 +266,8 @@ class WalkThroughTest {
         until { seen("Bloemfontein Bus Terminal") }; shot("booked-stop", 2500); println("BOOKED ${vm.message}")
         val bs = vm.store.trips.value.last().stops.single(); assertEquals(19 * 60 + 20, bs.from); assertEquals(19 * 60 + 30, bs.booked); rule.runOnUiThread { vm.message = null; vm.open(Screen.StopView(vm.store.trips.value.last().id, bs.id)) }; shot("booked-stop-edit")
         rule.runOnUiThread { vm.store.removeTrip(vm.store.trips.value.last().id); vm.tab(Screen.Home) }; shot("home-tiles")
-        rule.runOnUiThread { vm.open(Screen.NearbyView(Kind.TRANSIT)) }; until(90_000) { seen("km") || seen("Couldn't reach") }; shot("nearby-transport", 3000)
-        rule.runOnUiThread { vm.back(); vm.open(Screen.NearbyView(Kind.FUN)) }; until(90_000) { seen("km") || seen("Couldn't reach") }; shot("nearby-fun", 3000); rule.runOnUiThread { vm.back() }
+        rule.runOnUiThread { vm.open(Screen.NearbyView(Kind.TRANSIT)) }; until(90_000) { seen(" · ") || seen("Couldn't reach") }; shot("nearby-transport", 3000)
+        rule.runOnUiThread { vm.back(); vm.open(Screen.NearbyView(Kind.FUN)) }; until(90_000) { seen(" · ") || seen("Couldn't reach") }; shot("nearby-fun", 3000); rule.runOnUiThread { vm.back() }
         // Pause a route halfway and carry on tomorrow
         rule.runOnUiThread { vm.store.editSettings { it.copy(lang = za.co.houtenhuiz.routemeshort.data.AppLang.ENGLISH, askedBattery = true) }; vm.copyTrip(done, "Friday round", LocalDate.now().toEpochDay(), done.stops.map { it.id }.toSet(), "car", "anna") }
         val fr = vm.store.trips.value.last(); at(home, 10f)
