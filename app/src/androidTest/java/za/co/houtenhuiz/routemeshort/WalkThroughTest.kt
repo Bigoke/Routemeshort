@@ -183,6 +183,8 @@ class WalkThroughTest {
         assertTrue(NavSession.state.value!!.home); shot("way-back", 500)
         val home2 = NavSession.state.value!!.leg!!.points; var prev = home2.first()
         for (p in home2.drop(1)) { val k = (Geo.distance(prev, p) / 35).toInt() + 1; for (q in 1..k) { at(LatLng(prev.lat + (p.lat - prev.lat) * q / k, prev.lng + (p.lng - prev.lng) * q / k), 15f); Thread.sleep(700); if (NavSession.state.value?.arrived == true) break }; prev = p }
+        // The road can end a few metres short of the pin: walk the last bit
+        vm.store.trip(id)!!.target(END, trip.date)?.pos?.let { p -> for (q in 0..6) { if (NavSession.state.value?.arrived == true) break; at(p, 2f); Thread.sleep(900) } }
         until { NavSession.state.value?.arrived == true }; shot("back")
         rule.onNodeWithText("See the report").performClick(); until { seen("Travel report") }; shot("report", 2000)
         rule.onNodeWithText("Longest delay at a stop").performScrollTo(); shot("report-2"); rule.onNodeWithText("Back at Office").performScrollTo(); shot("report-3")
