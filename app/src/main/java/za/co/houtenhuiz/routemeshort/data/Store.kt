@@ -52,6 +52,8 @@ data class Settings(
     val checkFirst: Boolean = false,
     val detect: Boolean = false,
     val reminded: Set<String> = emptySet(),
+    /** The welcome screen has been answered. */
+    val welcomed: Boolean = false,
     val backupFolder: String? = null,
     val lastBackup: Long = 0,
     val fields: Set<Field> = emptySet(),

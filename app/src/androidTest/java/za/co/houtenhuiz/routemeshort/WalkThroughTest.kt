@@ -49,6 +49,17 @@ class WalkThroughTest {
         val home = LatLng(-29.1170, 26.2230); at(home, 0f)
         val vm = rule.activity.vm
         rule.runOnUiThread { vm.locate() }
+        // First start: the welcome screen, then every step of the setup
+        until { seen("Just plan for now") }; shot("welcome", 2500)
+        rule.onNodeWithText("Set up the app").performClick(); until { seen("About you") }
+        rule.onNodeWithText("Name and surname").performTextInput("Anna Botha"); shot("setup-1")
+        rule.onNodeWithText("Next").performClick(); until { seen("Where you start") }; shot("setup-2")
+        rule.onNodeWithText("Next").performClick(); until { seen("Your vehicle") }; rule.onNodeWithText("Make").performTextInput("Chevrolet"); shot("setup-3")
+        rule.onNodeWithText("Next").performClick(); until { seen("When walking") }; shot("setup-4")
+        rule.onNodeWithText("Next").performClick(); until { seen("Only needed if") }; shot("setup-5")
+        rule.onNodeWithText("Next").performClick(); until { seen("Allow what the app needs") }; shot("setup-6")
+        rule.onNodeWithText("Finish").performClick(); until { vm.screen == Screen.Home }
+        vm.store.settings.value.let { assertTrue(it.welcomed); assertEquals("Anna Botha", it.me?.name); assertEquals("Chevrolet", it.car?.make) }
         shot("home", 3000)
 
         rule.onNodeWithText("New route").performClick(); until { seen("Name, such as") }
@@ -237,6 +248,8 @@ class WalkThroughTest {
         val zip = java.io.ByteArrayOutputStream(); vm.store.backupZip(zip); rule.runOnUiThread { vm.store.removeTrip(id); assertEquals(1, vm.store.restoreAny(zip.toByteArray().inputStream())) }
         assertEquals(7, vm.store.trip(id)!!.stops.size)
         Tasks.await(fused.setMockMode(false))
+        rule.runOnUiThread { NavSession.stop(); vm.tab(Screen.Home); vm.store.editSettings { it.copy(welcomed = false) } }; until { seen("Beplan net vir nou") }; shot("af-welcome", 2500)
+        rule.onNodeWithText("Beplan net vir nou").performClick(); until { seen("Voeg stoppe by") }; shot("af-just-plan"); assertTrue(vm.store.settings.value.welcomed)
     }
 
     private fun ReportLeg.plan() = "plan(${planMeters?.toInt()} m, ${planDrive?.toInt()} s) real(${meters?.toInt()} m, ${drive?.toInt()} s)"

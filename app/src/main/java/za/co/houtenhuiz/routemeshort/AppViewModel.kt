@@ -41,6 +41,7 @@ sealed interface Screen {
     data object Drivers : Screen
     data class VehicleView(val id: String) : Screen
     data class DriverView(val id: String) : Screen
+    data object Setup : Screen
     data object Slips : Screen
     data class SlipView(val id: String) : Screen
     data object Month : Screen
@@ -82,6 +83,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s is Screen.VehicleView && store.settings.value.vehicles.any { it.id == s.id && it.blank }) store.editSettings { x -> x.copy(vehicles = x.vehicles.filter { it.id != s.id }) }
         if (s is Screen.DriverView && store.settings.value.drivers.any { it.id == s.id && it.name.isBlank() }) store.editSettings { x -> x.copy(drivers = x.drivers.filter { it.id != s.id }) }
     }
+
+    // ---- first start
+
+    var setupStep by mutableIntStateOf(0)
+    /** Home opens the new-route sheet once when this is set. */
+    var startNew by mutableStateOf(false)
+    fun startSetup() { setupStep = 0; store.editSettings { it.copy(welcomed = true) }; tab(Screen.Home); open(Screen.Setup) }
+    fun justPlan() { store.editSettings { it.copy(welcomed = true) }; tab(Screen.Home); startNew = true }
+    fun finishSetup(plan: Boolean) { tab(Screen.Home); if (plan) startNew = true else message = tr("All set. Tap New route when you are ready.") }
 
     fun addVehicle() { val v = Vehicle(); store.editSettings { it.copy(vehicles = it.vehicles + v) }; open(Screen.VehicleView(v.id)) }
     fun addDriver() { val d = Driver(); store.editSettings { it.copy(drivers = it.drivers + d) }; open(Screen.DriverView(d.id)) }

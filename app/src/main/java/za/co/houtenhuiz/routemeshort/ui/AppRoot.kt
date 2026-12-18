@@ -46,13 +46,15 @@ fun AppRoot(vm: AppViewModel) {
     LaunchedEffect(active) { showNav = true }
     val context = LocalContext.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.locate() }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(settings.welcomed) {
+        if (!settings.welcomed || vm.stack.any { it is Screen.Setup }) return@LaunchedEffect
         if (Locator.allowed(context)) { vm.locate(); NavSession.resume(context) } else ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
     AppTheme(settings.theme) {
         Surface(Modifier.fillMaxSize()) {
             val now = nav
-            if (now != null && showNav) NavScreen(vm, now) { vm.stack.removeAll { it is Screen.Add || it is Screen.Pin }; showNav = false }
+            if (!settings.welcomed && now == null) Welcome(vm)
+            else if (now != null && showNav) NavScreen(vm, now) { vm.stack.removeAll { it is Screen.Add || it is Screen.Pin }; showNav = false }
             else key(settings.lang) {
                 Scaffold(contentWindowInsets = WindowInsets(0), bottomBar = {
                     Column {
@@ -60,7 +62,7 @@ fun AppRoot(vm: AppViewModel) {
                             Icon(Icons.Rounded.Navigation, null, tint = MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(14.dp))
                             Text("Back to navigation", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleMedium)
                         }
-                        if (vm.stack.size == 1) Tabs(vm)
+                        if (vm.stack.size == 1 && vm.screen != Screen.Setup) Tabs(vm)
                     }
                 }) { pad ->
                     Box(Modifier.padding(bottom = pad.calculateBottomPadding()).consumeWindowInsets(PaddingValues(bottom = pad.calculateBottomPadding()))) {
@@ -85,6 +87,7 @@ fun AppRoot(vm: AppViewModel) {
                                 Screen.Drivers -> DriversScreen(vm)
                                 is Screen.VehicleView -> VehicleScreen(vm, s.id)
                                 is Screen.DriverView -> DriverScreen(vm, s.id)
+                                Screen.Setup -> SetupScreen(vm)
                                 Screen.Slips -> SlipsScreen(vm)
                                 is Screen.SlipView -> SlipScreen(vm, s.id)
                                 Screen.Month -> MonthScreen(vm)
@@ -140,6 +143,7 @@ private fun Home(vm: AppViewModel) {
     val c = MaterialTheme.colorScheme
     val first = next.sortedWith(compareBy({ t -> t.stops.isNotEmpty() && t.stops.all { it.closed } }, { it.date })).firstOrNull()
     var create by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.startNew) { if (vm.startNew) { vm.startNew = false; create = true } }
     val due = remember(log, slips, set) { vm.store.due() }
     LaunchedEffect(vm.here) { vm.weatherHere() }
     Box(Modifier.fillMaxSize()) {

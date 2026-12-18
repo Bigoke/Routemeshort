@@ -32,7 +32,7 @@ class Pace(private val gapMs: Long) {
 }
 
 object Http {
-    const val AGENT = "RouteMeShort/1.3 (Houtenhuiz Development Studio; info@houtenhuiz.co.za)"
+    const val AGENT = "RouteMeShort/1.4 (Houtenhuiz Development Studio; info@houtenhuiz.co.za)"
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build()
 
