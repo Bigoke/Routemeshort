@@ -113,7 +113,7 @@ class WalkThroughTest {
         rule.runOnUiThread { while (vm.stack.size > 1) vm.back(); vm.tab(Screen.SettingsView) }
         shot("settings", 2000)
         rule.runOnUiThread { vm.open(Screen.About) }; shot("about")
-        rule.runOnUiThread { vm.back(); vm.tab(Screen.Explore) }; until { seen("Find nearby".uppercase()) }; shot("explore", 1500)
+        rule.runOnUiThread { vm.back(); vm.tab(Screen.Explore) }; until { seen("Find nearby") }; shot("explore", 1500)
         rule.runOnUiThread { vm.tab(Screen.LogView) }; shot("records", 1500)
         rule.runOnUiThread { vm.tab(Screen.Explore); vm.open(Screen.NearbyView(za.co.houtenhuiz.routemeshort.data.Kind.FUEL)) }
         until(90_000) { seen("·") || seen("Nothing found") || seen("Couldn't reach") }; shot("nearby", 6000)

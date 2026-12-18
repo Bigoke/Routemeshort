@@ -75,7 +75,7 @@ fun Page(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() 
 
 @Composable
 fun Label(text: String, modifier: Modifier = Modifier) =
-    Raw(tr(text).uppercase(), modifier.padding(start = 26.dp, end = 24.dp, top = 26.dp, bottom = 8.dp), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = androidx.compose.ui.unit.TextUnit(0.9f, androidx.compose.ui.unit.TextUnitType.Sp)), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Raw(tr(text), modifier.padding(start = 24.dp, end = 24.dp, top = 26.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** Related lines on one white card. */
 @Composable
