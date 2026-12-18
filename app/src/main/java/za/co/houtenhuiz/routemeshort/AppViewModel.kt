@@ -91,7 +91,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var startNew by mutableStateOf(false)
     fun startSetup() { setupStep = 0; store.editSettings { it.copy(welcomed = true) }; tab(Screen.Home); open(Screen.Setup) }
     fun justPlan() { store.editSettings { it.copy(welcomed = true) }; tab(Screen.Home); startNew = true }
-    fun finishSetup(plan: Boolean) { tab(Screen.Home); if (plan) startNew = true else message = tr("All set. Tap New route when you are ready.") }
+    fun finishSetup(plan: Boolean) { tab(Screen.Home); if (plan) startNew = true }
 
     fun addVehicle() { val v = Vehicle(); store.editSettings { it.copy(vehicles = it.vehicles + v) }; open(Screen.VehicleView(v.id)) }
     fun addDriver() { val d = Driver(); store.editSettings { it.copy(drivers = it.drivers + d) }; open(Screen.DriverView(d.id)) }

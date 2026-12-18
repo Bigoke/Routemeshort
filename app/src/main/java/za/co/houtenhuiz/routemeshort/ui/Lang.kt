@@ -1017,7 +1017,6 @@ For navigation in the background and reminders for licence discs and services =>
 The camera and contacts are only asked for when you first use them. Noticing forgotten drives can be switched on later in Settings. => Die kamera en kontakte word eers gevra wanneer jy dit die eerste keer gebruik. Om vergete ritte op te merk kan later in Instellings aangeskakel word.
 Allowed => Toegelaat
 Allow => Laat toe
-All set. Tap New route when you are ready. => Alles gereed. Tik Nuwe roete wanneer jy gereed is.
 Setup wizard => Opstelgids
 Go through the first steps again => Gaan weer deur die eerste stappe
 """
