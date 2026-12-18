@@ -123,6 +123,7 @@ class WalkThroughTest {
 
         // Drive the first leg
         rule.onNode(hasText("Start") and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button)).performClick()
+        until { seen("Keep going with the screen off?") }; shot("keep-alive"); rule.onNodeWithText("Not now").performClick(); assertTrue(vm.store.settings.value.askedBattery)
         until { NavSession.state.value != null }
         at(home, 0f); shot("nav-start", 500)
         until { at(home, 5f); Thread.sleep(700); NavSession.state.value?.progress != null }
