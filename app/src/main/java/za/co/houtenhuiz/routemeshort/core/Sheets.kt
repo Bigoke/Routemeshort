@@ -104,7 +104,7 @@ object SheetReader {
     fun time(s: String): Int? {
         if (s.isBlank()) return null
         s.toDoubleOrNull()?.let { d -> if (d > 0 && d < 1) return Math.round(d * 1440).toInt(); if (d % 1 == 0.0 && d in 1.0..23.0) return d.toInt() * 60 }
-        val m = Regex("""(\d{1,2})\s*[:hH.]\s*(\d{2})""").find(s) ?: return null
+        val m = Regex("""(\d{1,2})\s*[hH.:]\s*(\d{2})""").find(s) ?: return null
         return (m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()).takeIf { it < 1440 }
     }
 }

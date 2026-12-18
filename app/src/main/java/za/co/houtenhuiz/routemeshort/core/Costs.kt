@@ -111,7 +111,7 @@ data class Ticket(val kind: Booking, val from: String, val to: String, val date:
 
 object TicketReader {
     private fun has(l: List<String>, r: String) = l.any { Regex(r).containsMatchIn(it) }
-    private val clock = Regex("""(?<![0-9:.])([01]?[0-9]|2[0-3])[:h.]([0-5][0-9])(?![0-9:]|[.][0-9])""")
+    private val clock = Regex("""(?<![0-9:.])([01]?[0-9]|2[0-3])[h.:]([0-5][0-9])(?![0-9:]|[.][0-9])""")
     private val iata = Regex("""\b([A-Z]{3})\s*(?:-|–|—|→|->|>|to|TO|/)\s*([A-Z]{3})\b""")
     private val arrow = Regex("""^\s*(.{2,40}?)\s*(?:→|->|–>|⟶|►|>|—|–| - | to | nach | naar | à | a )\s*(.{2,40}?)\s*$""", RegexOption.IGNORE_CASE)
     private val companies = listOf("FlySafair", "Airlink", "SAA", "South African Airways", "Lift", "CemAir", "Gautrain", "Shosholoza Meyl", "Metrorail", "Intercape", "Greyhound", "Eldo", "Translux", "FlixBus", "Lufthansa", "KLM", "British Airways", "Emirates", "Qatar", "Ryanair", "easyJet", "Air France", "Deutsche Bahn", "DB", "SNCF", "Trenitalia", "Italo", "Eurostar", "ÖBB", "SBB", "NS", "Renfe", "Eurowings", "Vueling", "Wizz Air", "Turkish Airlines")
@@ -129,7 +129,7 @@ object TicketReader {
         }
         var from = ""; var to = ""
         iata.find(lines.joinToString("\n"))?.let { from = it.groupValues[1]; to = it.groupValues[2] }
-        fun after(r: String) = lines.indices.firstNotNullOfOrNull { i -> Regex("""(?i)^\s*(?:$r)(?=[\s:.]|$)\s*[:.]?\s*(.*)$""").find(lines[i])?.groupValues?.get(1)?.trim()?.let { v -> v.replace(clock, "").trim().ifBlank { lines.getOrNull(i + 1)?.trim() } } }?.takeIf { it.isNotBlank() }
+        fun after(r: String) = lines.indices.firstNotNullOfOrNull { i -> Regex("""(?i)^\s*(?:$r)(?=[\s:.]|$)\s*[.:]?\s*(.*)$""").find(lines[i])?.groupValues?.get(1)?.trim()?.let { v -> v.replace(clock, "").trim().ifBlank { lines.getOrNull(i + 1)?.trim() } } }?.takeIf { it.isNotBlank() }
         if (from.isBlank()) after("from|van|von|de|da|depart(?:ure)?(?: station)?|origin|vertrek")?.let { from = it }
         if (to.isBlank()) after("to|na|nach|naar|à|a|arrival(?: station)?|destination|bestemming|aankoms")?.let { to = it }
         if (from.isBlank()) lines.firstNotNullOfOrNull { l -> arrow.find(l)?.takeIf { m -> m.groupValues[1].any(Char::isLetter) && m.groupValues[2].any(Char::isLetter) && !clock.containsMatchIn(m.value) } }?.let { from = it.groupValues[1].trim(); to = it.groupValues[2].trim() }
@@ -146,7 +146,7 @@ object TicketReader {
         val date = low.firstNotNullOfOrNull { SlipReader.date(it) }
         val currency = when { lines.any { "€" in it || Regex("""\bEUR\b""").containsMatchIn(it) } -> "EUR"; lines.any { "£" in it || "GBP" in it } -> "GBP"; lines.any { Regex("""US\$|\bUSD\b""").containsMatchIn(it) } -> "USD"; lines.any { "CHF" in it } -> "CHF"; else -> "" }
         val totals = low.indices.filter { Regex("""total|totaal|amount|price|preis|prijs|prix|prezzo|precio|tarif|fare|prys|bedrag|betrag|paid|betaal""").containsMatchIn(low[it]) && !Regex("""vat|btw|tax|mwst""").containsMatchIn(low[it]) }.flatMap { i -> SlipReader.numbers(lines[i].replace(clock, " ")) + (lines.getOrNull(i + 1)?.let { SlipReader.numbers(it.replace(clock, " ")) } ?: emptyList()) }
-        val ref = lines.firstNotNullOfOrNull { l -> Regex("""(?i)(?:booking|reference|ref|pnr|confirmation|bevestiging|buchung|order|reservation|ticket)\s*(?:no\.?|number|nr\.?|code)?\s*[:#]?\s*([A-Z0-9]{5,12})\b""").find(l)?.groupValues?.get(1)?.takeIf { r -> r.any(Char::isDigit) || r.length == 6 } }.orEmpty()
+        val ref = lines.firstNotNullOfOrNull { l -> Regex("""(?i)(?:booking|reference|ref|pnr|confirmation|bevestiging|buchung|order|reservation|ticket)\s*(?:no\.?|number|nr\.?|code)?\s*[#:]?\s*([A-Z0-9]{5,12})\b""").find(l)?.groupValues?.get(1)?.takeIf { r -> r.any(Char::isDigit) || r.length == 6 } }.orEmpty()
         val company = companies.firstOrNull { c -> lines.any { Regex("""(?i)\b${Regex.escape(c)}\b""").containsMatchIn(it) } }.orEmpty()
         fun tidy(x: String) = x.trim(' ', ',', ':', '-').take(60)
         return Ticket(kind, tidy(from), tidy(to), date, time, totals.maxOrNull(), currency, ref, company)

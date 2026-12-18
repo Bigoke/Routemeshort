@@ -211,4 +211,11 @@ class MoreTest {
         val a = TicketReader.read(listOf("Appointment reminder", "Dr. J. van Wyk", "Medi-Clinic Bloemfontein", "Thursday 07/01/2027 at 09:00"))
         assertEquals(Booking.APPOINTMENT, a.kind); assertEquals(9 * 60, a.time); assertEquals(d("2027-01-07"), a.date); assertEquals(10, a.kind.early)
     }
+
+    /** Android reads "[:" as the start of a named character class, so such a pattern crashes on a phone but not here. */
+    @Test fun noPatternStartsASetWithAColon() {
+        val bad = java.io.File("app/src/main/java").walk().plus(java.io.File("../app/src/main/java").walk()).plus(java.io.File("/home/claude/routemeshort/app/src/main/java").walk())
+            .filter { it.extension == "kt" }.filter { f -> f.readLines().any { "Regex(" in it && "[:" in it } }.map { it.name }.toSet()
+        assertTrue("Patterns with [: in $bad", bad.isEmpty())
+    }
 }
