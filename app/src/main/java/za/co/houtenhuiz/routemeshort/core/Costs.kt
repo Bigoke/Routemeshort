@@ -111,7 +111,7 @@ data class Ticket(val kind: Booking, val from: String, val to: String, val date:
 
 object TicketReader {
     private fun has(l: List<String>, r: String) = l.any { Regex(r).containsMatchIn(it) }
-    private val clock = Regex("""(?<![\d:.])([01]?\d|2[0-3])[:h.]([0-5]\d)(?![\d:]|\.\d)""")
+    private val clock = Regex("""(?<![0-9:.])([01]?[0-9]|2[0-3])[:h.]([0-5][0-9])(?![0-9:]|[.][0-9])""")
     private val iata = Regex("""\b([A-Z]{3})\s*(?:-|–|—|→|->|>|to|TO|/)\s*([A-Z]{3})\b""")
     private val arrow = Regex("""^\s*(.{2,40}?)\s*(?:→|->|–>|⟶|►|>|—|–| - | to | nach | naar | à | a )\s*(.{2,40}?)\s*$""", RegexOption.IGNORE_CASE)
     private val companies = listOf("FlySafair", "Airlink", "SAA", "South African Airways", "Lift", "CemAir", "Gautrain", "Shosholoza Meyl", "Metrorail", "Intercape", "Greyhound", "Eldo", "Translux", "FlixBus", "Lufthansa", "KLM", "British Airways", "Emirates", "Qatar", "Ryanair", "easyJet", "Air France", "Deutsche Bahn", "DB", "SNCF", "Trenitalia", "Italo", "Eurostar", "ÖBB", "SBB", "NS", "Renfe", "Eurowings", "Vueling", "Wizz Air", "Turkish Airlines")
