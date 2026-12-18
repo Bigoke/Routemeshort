@@ -269,6 +269,7 @@ class WalkThroughTest {
         rule.runOnUiThread { vm.open(Screen.NearbyView(Kind.TRANSIT)) }; until(90_000) { seen("·") || seen("Couldn't reach") }; shot("nearby-transport", 3000)
         rule.runOnUiThread { vm.back(); vm.open(Screen.NearbyView(Kind.FUN)) }; until(90_000) { seen("·") || seen("Couldn't reach") }; shot("nearby-fun", 3000); rule.runOnUiThread { vm.back() }
         // Pause a route halfway and carry on tomorrow
+        Tasks.await(fused.setMockMode(true))
         rule.runOnUiThread { vm.store.editSettings { it.copy(lang = za.co.houtenhuiz.routemeshort.data.AppLang.ENGLISH, askedBattery = true) }; vm.copyTrip(done, "Friday round", LocalDate.now().toEpochDay(), done.stops.map { it.id }.toSet(), "car", "anna") }
         val fr = vm.store.trips.value.last(); at(home, 10f)
         rule.runOnUiThread { NavSession.start(ins.targetContext, fr.id, fr.date) }; until { NavSession.state.value?.progress != null }
