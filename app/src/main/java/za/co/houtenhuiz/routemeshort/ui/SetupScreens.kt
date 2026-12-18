@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -70,7 +71,7 @@ fun Welcome(vm: AppViewModel) {
             for ((i, t) in listOf(
                 Icons.Rounded.Route to "Any number of stops, put in the best order",
                 Icons.Rounded.Navigation to "Calm navigation with a time for every stop",
-                Icons.Rounded.MenuBook to "Logbook, reports and invoices made for you",
+                Icons.AutoMirrored.Rounded.MenuBook to "Logbook, reports and invoices made for you",
             )) Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).background(Color.White.copy(alpha = .14f), CircleShape), Alignment.Center) { Icon(i, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
                 Spacer(Modifier.width(16.dp)); Text(t, color = Color.White, style = MaterialTheme.typography.bodyLarge)
@@ -106,7 +107,7 @@ fun SetupScreen(vm: AppViewModel) {
     Page(tr("Step {0} of {1}", k + 1, steps.size), { if (k > 0) vm.setupStep-- else vm.back() }, actions = { TextButton({ vm.finishSetup(false) }) { Text("Skip setup") } }, bottom = {
         Row(Modifier.navigationBarsPadding().padding(18.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (last) { Cta("Finish", Modifier.weight(1f), soft = true) { vm.finishSetup(false) }; Cta("Plan a route", Modifier.weight(1f), Icons.Rounded.Add) { vm.finishSetup(true) } }
-            else { Cta("Later", Modifier.weight(1f), soft = true) { vm.setupStep++ }; Cta("Next", Modifier.weight(1f), Icons.Rounded.ArrowForward) { vm.setupStep++ } }
+            else { Cta("Later", Modifier.weight(1f), soft = true) { vm.setupStep++ }; Cta("Next", Modifier.weight(1f), Icons.AutoMirrored.Rounded.ArrowForward) { vm.setupStep++ } }
         }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
@@ -178,7 +179,7 @@ private fun Road(vm: AppViewModel, s: Settings) {
     fun set(f: (Settings) -> Settings) = vm.store.editSettings(f)
     Group {
         Line(Icons.Rounded.DirectionsCar, "When driving"); Choice(talk, s.drivePrompt) { v -> set { it.copy(drivePrompt = v) } }
-        Line(Icons.Rounded.DirectionsWalk, "When walking"); Choice(talk, s.walkPrompt) { v -> set { it.copy(walkPrompt = v) } }
+        Line(Icons.AutoMirrored.Rounded.DirectionsWalk, "When walking"); Choice(talk, s.walkPrompt) { v -> set { it.copy(walkPrompt = v) } }
     }
     Spacer(Modifier.height(12.dp))
     Group {
