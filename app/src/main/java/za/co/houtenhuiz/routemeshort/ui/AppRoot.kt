@@ -53,8 +53,8 @@ fun AppRoot(vm: AppViewModel) {
     AppTheme(settings.theme) {
         Surface(Modifier.fillMaxSize()) {
             val now = nav
-            if (!settings.welcomed && now == null) Welcome(vm)
-            else if (now != null && showNav) NavScreen(vm, now) { vm.stack.removeAll { it is Screen.Add || it is Screen.Pin }; showNav = false }
+            if (!settings.welcomed && now == null) key(settings.lang) { Welcome(vm) }
+            else if (now != null && showNav) key(settings.lang) { NavScreen(vm, now) { vm.stack.removeAll { it is Screen.Add || it is Screen.Pin }; showNav = false } }
             else key(settings.lang) {
                 Scaffold(contentWindowInsets = WindowInsets(0), bottomBar = {
                     Column {
