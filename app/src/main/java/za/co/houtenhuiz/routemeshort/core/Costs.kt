@@ -101,10 +101,12 @@ object SlipReader {
 }
 
 /** A ticket or booking, read from a photo: a train, bus or flight, a hotel, or an appointment. */
-enum class Booking(val label: String, val early: Int) { FLIGHT("Flight", 120), TRAIN("Train", 15), BUS("Bus", 10), FERRY("Ferry", 30), STAY("Place to sleep", 0), APPOINTMENT("Appointment", 10), OTHER("Booking", 10) }
+enum class Booking(val label: String, val early: Int) { FLIGHT("Flight", 120), TRAIN("Train", 15), BUS("Bus", 10), FERRY("Ferry", 30), STAY("Place to sleep", 0), APPOINTMENT("Appointment", 10), OTHER("Booking", 10);
+    val transport get() = this == FLIGHT || this == TRAIN || this == BUS || this == FERRY
+}
 
 data class Ticket(val kind: Booking, val from: String, val to: String, val date: LocalDate?, val time: Int?, val amount: Double?, val currency: String, val ref: String, val company: String) {
-    val transport get() = kind in listOf(Booking.FLIGHT, Booking.TRAIN, Booking.BUS, Booking.FERRY)
+    val transport get() = kind.transport
 }
 
 object TicketReader {
