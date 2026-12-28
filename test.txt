@@ -1,0 +1,9 @@
+
+za.co.houtenhuiz.routemeshort.ArrowTest:.
+za.co.houtenhuiz.routemeshort.WalkThroughTest:.
+
+Time: 613.217
+
+OK (2 tests)
+
+
