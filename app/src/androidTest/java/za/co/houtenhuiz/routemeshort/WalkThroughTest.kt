@@ -284,7 +284,8 @@ class WalkThroughTest {
         rule.runOnUiThread { vm.message = null; vm.optimise(gr.id, gd[1]) }; until(120_000) { gd[1] in (vm.store.trip(gr.id)?.optimised ?: emptySet()) || vm.message != null }
         val after = vm.store.trip(gr.id)!!.stopsOn(gd[1]).filter { it.active }.map { it.name }; println("SCENIC day 2 $order2 -> $after ${vm.message}")
         assertEquals(order2, after); shot("scenic-day2", 2500)
-        rule.runOnUiThread { vm.message = null; vm.store.removeTrip(gr.id); vm.tab(Screen.Explore); vm.open(Screen.WineDay) }; until { seen("Town or area") }
+        rule.runOnUiThread { vm.message = null; vm.tab(Screen.Explore) }; shot("explore-again", 600); rule.runOnUiThread { vm.store.removeTrip(gr.id) }; shot("removed", 800)
+        rule.runOnUiThread { vm.open(Screen.WineDay) }; until { seen("Town or area") }
         rule.onNodeWithText("Town or area").performTextReplacement("Stellenbosch"); rule.onNodeWithContentDescription("Find wine farms").performClick()
         until(120_000) { seen("Plan my wine day") || seen("No wine farms") || seen("Couldn't") }; shot("wine-day", 3000)
         if (seen("Plan my wine day")) {

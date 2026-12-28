@@ -26,13 +26,15 @@ object ScenicPlanner {
 
     /**
      * Which stops end a day, for a route of [days] days: days − 1 of them, chosen from the places you can sleep,
-     * as close as possible to an equal share of the distance each day. Falls back to any stop when there are too few.
+     * as close as possible to an equal share of driving and visiting each day. Falls back to any stop when there are too few.
      */
     fun nights(stops: List<ScenicStop>, days: Int): List<Int> {
         val n = stops.size
         val d = days.coerceIn(1, maxOf(1, n))
         if (d <= 1 || n < 2) return emptyList()
-        val at = DoubleArray(n); for (i in 1 until n) at[i] = at[i - 1] + Geo.distance(stops[i - 1].pos, stops[i].pos)
+        // Minutes from the start until you leave each stop: winding roads at about 60 km/h, plus the time at each stop
+        val at = DoubleArray(n); at[0] = stops[0].visit.toDouble()
+        for (i in 1 until n) at[i] = at[i - 1] + Geo.distance(stops[i - 1].pos, stops[i].pos) * 1.25 / 1000.0 + stops[i].visit
         val total = at[n - 1].takeIf { it > 0 } ?: (n - 1).toDouble().also { for (i in 0 until n) at[i] = i.toDouble() }
         // A night can't be the last stop (that is where the trip ends anyway) nor the first
         var pool = (1 until n - 1).filter { stops[it].night }
