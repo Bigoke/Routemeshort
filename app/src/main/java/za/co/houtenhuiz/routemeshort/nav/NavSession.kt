@@ -85,6 +85,7 @@ object NavSession {
         val t = store.trip(tripId) ?: return
         sounds?.close(); sounds = Sounds(app, t.mode == TravelMode.WALK) { store.settings.value }
         store.driving = tripId to day; weatherAt = 0; weatherTold.clear()
+        if (day in t.paused) store.editTrip(tripId) { it.copy(paused = it.paused - day) }
         lateTold.clear(); last = null
         val set = store.settings.value
         if (t.startedAt[day] == null) {

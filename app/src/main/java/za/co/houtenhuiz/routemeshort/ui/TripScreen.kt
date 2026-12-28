@@ -62,6 +62,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
 
     // Recalculate every half minute while the trip is under way
     var tick by remember { mutableIntStateOf(0) }
+    var end by remember { mutableStateOf(false) }; var remove by remember { mutableStateOf(false) }
     val underway = trip.startedAt[day] != null
     LaunchedEffect(underway) { while (underway) { delay(30_000); tick++ } }
     val plan = remember(trip, day, settings, tick, nav?.arriveAt?.div(30_000)) {
@@ -160,6 +161,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
                                     vm.message = "Copied. Paste it into the routes list in routes/scenic.json on GitHub, then fill in the about and season lines."
                                 })
                                 if (underway) DropdownMenuItem({ Text("Travel report") }, { menu = false; vm.open(Screen.ReportView(id, day)) })
+                                DropdownMenuItem({ Text("Delete route", color = c.error) }, { menu = false; remove = true }, leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = c.error) })
                                 if (back) DropdownMenuItem({ Text("Navigate to the end point") }, { menu = false; go() })
                                 if (underway) DropdownMenuItem({ Text("Clear progress") }, { menu = false; reset = true })
                             }
@@ -174,12 +176,22 @@ fun TripScreen(vm: AppViewModel, id: String) {
                 if (vm.busy != null) Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { Text(vm.busyText, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(8.dp)); LinearProgressIndicator({ vm.busy ?: 0f }, Modifier.fillMaxWidth()) }
                     TextButton({ vm.cancelWork() }) { Text("Cancel") }
-                } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                } else {
+                if (underway && open.isNotEmpty()) {
+                    // One tap to put the route on hold, do another trip in between, or finish it
+                    Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Quick("Pause", Icons.Rounded.Pause, Modifier.weight(1f)) { vm.pauseTrip(id, day) }
+                        Quick("Another trip", Icons.Rounded.AddRoad, Modifier.weight(1f)) { vm.pauseTrip(id, day, another = true) }
+                        Quick("End trip", Icons.Rounded.StopCircle, Modifier.weight(1f), c.error) { end = true }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Cta("Add stops", Modifier.weight(1f), Icons.Rounded.Add, soft = open.isNotEmpty() || underway) { vm.open(Screen.Add(id, Purpose.STOP)) }
                     if (open.isNotEmpty()) {
                         if (ready) Cta(if (underway) "Continue" else "Start", Modifier.weight(1f), Icons.Rounded.Navigation) { go() }
                         else Cta("Optimise", Modifier.weight(1f), Icons.Rounded.Route) { vm.optimise(id, day) }
                     } else if (underway) Cta("Report", Modifier.weight(1f), Icons.Rounded.Assessment) { vm.open(Screen.ReportView(id, day)) }
+                }
                 }
             }
         }
@@ -187,6 +199,9 @@ fun TripScreen(vm: AppViewModel, id: String) {
     if (split) SplitSheet(vm, trip, day) { split = false }
     if (check) settings.car(trip)?.let { v -> AlertDialog({ check = false }, title = { Text("Check the vehicle first?", style = MaterialTheme.typography.titleLarge) }, text = { Raw(tr("{0} has not been checked today.", v.title)) }, confirmButton = { TextButton({ check = false; vm.newCheck(v.id, settings.driver(trip)?.id) }) { Text("Check it now") } }, dismissButton = { TextButton({ check = false; launch() }) { Text("Drive without") } }) }
     if (pause) PauseSheet(vm, id, day, { pause = false })
+    if (end) { val left = trip.stopsOn(day).count { !it.closed && it.arrivedAt == null }
+        AskDialog("End the trip?", if (left > 0) tr("{0} open stops will be marked as skipped. You can put them back later.", left) else "Navigation stops and the report opens.", "End", { end = false }) { vm.endDay(id, day) } }
+    if (remove) AskDialog(tr("Delete {0}?", trip.name), "Its stops and times are removed. The logbook is kept.", "Delete", { remove = false }) { vm.deleteTrip(id) }
     if (battery) KeepAliveDialog(vm, { battery = false }) { battery = false; launch() }
     if (copy) CopySheet(vm, trip) { copy = false }
     if (setup) SetupSheet(vm, trip) { setup = false }
@@ -360,4 +375,16 @@ private fun RepeatDialog(t: Trip, onClose: () -> Unit, set: (Repeat?) -> Unit) {
             if (every != null) Raw(Say.repeat(Repeat(every!!, days, nth)), Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }, confirmButton = { TextButton({ set(every?.let { Repeat(it, if (it == Every.MONTH_DAY) emptySet() else days, nth) }); onClose() }) { Text("Save") } }, dismissButton = { TextButton(onClose) { Text("Cancel") } })
+}
+
+/** A small one-tap button above the main ones. */
+@Composable
+private fun Quick(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(onClick, modifier.height(46.dp), shape = RoundedCornerShape(14.dp), color = c.surface, border = androidx.compose.foundation.BorderStroke(1.dp, c.outlineVariant)) {
+        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(19.dp), tint = tint); Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = if (tint == c.error) tint else c.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
 }

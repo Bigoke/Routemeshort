@@ -151,6 +151,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The day is over: what is left is skipped, and the report is shown. */
+    /** A short note at the bottom of the screen, with an action such as Undo. */
+    class Undo(val text: String, val action: String? = null, val run: () -> Unit = {})
+    var undo by mutableStateOf<Undo?>(null)
+
+    /** Puts a day on hold where it is: the drive so far goes in the logbook, and Continue picks it up later. With [another], a new route starts straight away. */
+    fun pauseTrip(id: String, day: Long, another: Boolean = false) {
+        val t = store.trip(id) ?: return
+        if (NavSession.state.value?.tripId == id) NavSession.halt()
+        store.editTrip(id) { it.copy(paused = it.paused + day) }
+        if (another) { tab(Screen.Home); startNew = true }
+        undo = Undo(if (another) tr("{0} is paused. Plan the other trip, then tap Continue on it later.", t.name) else tr("{0} is paused. Tap Continue when you are ready.", t.name))
+    }
+
+    /** Deletes a route at once, with Undo for a few seconds. */
+    fun deleteTrip(id: String) {
+        val t = store.trip(id) ?: return
+        if (NavSession.state.value?.tripId == id) NavSession.stop()
+        stack.removeAll { s -> (s is Screen.TripView && s.id == id) || (s is Screen.StopView && s.tripId == id) }
+        if (stack.isEmpty()) stack.add(Screen.Home)
+        store.removeTrip(id)
+        undo = Undo(tr("{0} deleted.", t.name), "Undo") { store.putTrip(t) }
+    }
+
     fun endDay(id: String, day: Long) {
         if (NavSession.state.value?.tripId == id) NavSession.halt()
         store.editTrip(id) { t -> t.copy(stops = t.stops.map { s -> if (t.dayOf(s) == day && !s.closed && s.arrivedAt == null) s.copy(skipped = true) else s }) }

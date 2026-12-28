@@ -1177,4 +1177,17 @@ Coming up: {0} => Volgende: {0}
 {0} is ready. Tap Optimise to get the times. => {0} is gereed. Tik Optimeer om die tye te kry.
 Wine day, {0} => Wyndag, {0}
 Enjoy the day. Tasting and driving don't mix: choose someone to drive, or book a shuttle or taxi. => Geniet die dag. Wynproe en bestuur pas nie saam nie: kies iemand om te bestuur, of bespreek 'n pendeldiens of taxi.
+Another trip => Nog 'n rit
+End trip => Eindig rit
+End the trip? => Eindig die rit?
+Delete route => Skrap roete
+Paused => Gepouseer
+Pause and do another trip => Pouseer en doen nog 'n rit
+Plan and drive another route now. This one waits with its open stops. => Beplan en ry nou 'n ander roete. Hierdie een wag met sy oop stoppe.
+Stop walking for now. Carry on later from where you are. => Hou nou op met stap. Gaan later voort van waar jy is.
+Stop navigating for now. Carry on later from where you are. => Hou nou op met navigeer. Gaan later voort van waar jy is.
+Stop navigating for now. => Hou nou op met navigeer.
+{0} is paused. Plan the other trip, then tap Continue on it later. => {0} is gepouseer. Beplan die ander rit, en tik later Gaan voort daarop.
+{0} is paused. Tap Continue when you are ready. => {0} is gepouseer. Tik Gaan voort wanneer jy gereed is.
+{0} deleted. => {0} geskrap.
 """

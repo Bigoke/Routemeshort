@@ -102,6 +102,8 @@ data class Trip(
     val chain: Boolean = false,
     /** The ready-made route this was made from, if any. */
     val scenic: String? = null,
+    /** Days put on hold part way, to carry on later. */
+    val paused: Set<Long> = emptySet(),
 ) {
     fun dayOf(s: Stop) = s.date ?: date
     fun days(): List<Long> = stops.map { dayOf(it) }.distinct().sorted().ifEmpty { listOf(date) }

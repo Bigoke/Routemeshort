@@ -168,7 +168,10 @@ fun PauseSheet(vm: AppViewModel, tripId: String, day: Long, onClose: () -> Unit,
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             Text("Pause or stop", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.headlineSmall)
             Raw(if (left == 1) tr("1 stop is still open.") else tr("{0} stops are still open.", left), Modifier.padding(24.dp, 4.dp, 24.dp, 12.dp), color = c.onSurfaceVariant)
-            if (navigating) Option(Icons.Rounded.Pause, "Pause", if (walk) "Stop walking for now and carry on later today, from where you are." else "Stop navigating for now and carry on later today, from where you are.") { onClose(); NavSession.stop(); onDone() }
+            if (left > 0) {
+                Option(Icons.Rounded.Pause, "Pause", if (walk) "Stop walking for now. Carry on later from where you are." else "Stop navigating for now. Carry on later from where you are.") { onClose(); vm.pauseTrip(tripId, day); onDone() }
+                Option(Icons.Rounded.AddRoad, "Pause and do another trip", "Plan and drive another route now. This one waits with its open stops.") { onClose(); vm.pauseTrip(tripId, day, another = true); onDone() }
+            } else if (navigating) Option(Icons.Rounded.Pause, "Pause", "Stop navigating for now.") { onClose(); NavSession.stop(); onDone() }
             if (left > 0) {
                 Option(Icons.Rounded.WbTwilight, if (walk) "Walk the rest tomorrow" else "Drive the rest tomorrow", tr("The open stops move to {0}, in a new best order. The kilometres so far stay in the logbook.", dateLong(maxOf(day, today) + 1))) { onClose(); vm.moveRest(tripId, day, maxOf(day, today) + 1); onDone() }
                 Option(Icons.Rounded.EditCalendar, "Another day", "Choose the date for the open stops.") { pick = true }

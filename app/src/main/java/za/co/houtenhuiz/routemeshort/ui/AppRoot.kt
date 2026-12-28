@@ -113,6 +113,13 @@ fun AppRoot(vm: AppViewModel) {
                 }
             }
             vm.message?.let { m -> AlertDialog({ vm.message = null }, text = { Text(m) }, confirmButton = { TextButton({ vm.message = null }) { Text("Got it") } }) }
+            vm.undo?.let { u ->
+                LaunchedEffect(u) { kotlinx.coroutines.delay(if (u.action != null) 7000 else 5000); if (vm.undo === u) vm.undo = null }
+                Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = if (vm.stack.size > 1) 96.dp else 92.dp), Alignment.BottomCenter) {
+                    Snackbar(action = u.action?.let { a -> { TextButton({ u.run(); vm.undo = null }) { Text(a, color = MaterialTheme.colorScheme.inversePrimary) } } },
+                        dismissAction = { IconButton({ vm.undo = null }) { Icon(Icons.Rounded.Close, tr("Close"), tint = MaterialTheme.colorScheme.inverseOnSurface) } }, shape = RoundedCornerShape(16.dp)) { Raw(u.text) }
+                }
+            }
             if (leaving) {
                 val close = { (context as? Activity)?.finish(); Unit }
                 if (now == null) AskDialog("Close RoutMeShort?", "Your routes are saved.", "Close", { leaving = false }, close)
@@ -163,7 +170,7 @@ private fun Home(vm: AppViewModel) {
     val today = LocalDate.now().toEpochDay()
     val (next, past) = trips.partition { it.days().last() >= today }
     val c = MaterialTheme.colorScheme
-    val first = next.sortedWith(compareBy({ t -> t.stops.isNotEmpty() && t.stops.all { it.closed } }, { it.date })).firstOrNull()
+    val first = next.sortedWith(compareBy({ t -> t.stops.isNotEmpty() && t.stops.all { it.closed } }, { t -> t.paused.isNotEmpty() && t.stops.any { !it.closed } }, { it.date })).firstOrNull()
     var create by remember { mutableStateOf(false) }; var all by remember { mutableStateOf(false) }
     LaunchedEffect(vm.startNew) { if (vm.startNew) { vm.startNew = false; create = true } }
     val due = remember(log, slips, set) { vm.store.due() }
@@ -280,7 +287,7 @@ private fun Hero(vm: AppViewModel, t: Trip) {
         Column(Modifier.padding(22.dp)) {
             Row {
                 Column(Modifier.weight(1f)) {
-                    Raw(dateLong(day), color = Color(0xFFBFE6D6), style = MaterialTheme.typography.bodyMedium)
+                    Raw(if (day in t.paused) dateLong(day) + "\u2002·\u2002" + tr("Paused") else dateLong(day), color = Color(0xFFBFE6D6), style = MaterialTheme.typography.bodyMedium)
                     Raw(t.name, color = Color.White, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (next != null) { Spacer(Modifier.height(14.dp)); Text(if (done > 0) "Next stop" else "First stop", color = Color(0xFFBFE6D6), style = MaterialTheme.typography.bodySmall); Raw("${Fmt.clock(next.arrive)}  ${next.stop.name}", color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
@@ -301,6 +308,13 @@ private fun Hero(vm: AppViewModel, t: Trip) {
 private fun TripRow(vm: AppViewModel, t: Trip) {
     var menu by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf("") }
     val c = MaterialTheme.colorScheme; val (line, dots) = shape(vm, t)
+    // Swipe a route away to delete it; Undo brings it back
+    val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v -> if (v == SwipeToDismissBoxValue.EndToStart) { vm.deleteTrip(t.id); true } else false }, positionalThreshold = { it * 0.4f })
+    SwipeToDismissBox(swipe, enableDismissFromStartToEnd = false, backgroundContent = {
+        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp).clip(MaterialTheme.shapes.large).background(c.error).padding(horizontal = 24.dp), Alignment.CenterEnd) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("Delete", color = c.onError, style = MaterialTheme.typography.titleSmall); Spacer(Modifier.width(8.dp)); Icon(Icons.Rounded.Delete, null, tint = c.onError) }
+        }
+    }) {
     Surface({ vm.open(Screen.TripView(t.id)) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = MaterialTheme.shapes.large, color = c.surfaceContainer, border = Hairline()) {
         Row(Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(62.dp).background(c.primaryContainer, RoundedCornerShape(16.dp)), Alignment.Center) {
@@ -310,7 +324,7 @@ private fun TripRow(vm: AppViewModel, t: Trip) {
             Column(Modifier.weight(1f)) {
                 Raw(t.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val done = t.stops.count { it.closed }
-                Raw(dateLong(t.date), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                Raw(dateLong(t.date) + if (t.paused.isNotEmpty() && t.stops.any { !it.closed }) "\u2002·\u2002" + tr("Paused") else "", style = MaterialTheme.typography.bodyMedium, color = if (t.paused.isNotEmpty() && t.stops.any { !it.closed }) c.tertiary else c.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Raw(stops(t.stops.size) + if (done > 0) ", " + tr("{0} done", done) else "", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     if (t.repeat != null) { Spacer(Modifier.width(8.dp)); Icon(Icons.Rounded.Repeat, tr("Repeats"), Modifier.size(15.dp), tint = c.onSurfaceVariant) }
@@ -322,15 +336,12 @@ private fun TripRow(vm: AppViewModel, t: Trip) {
                     DropdownMenuItem({ Text("Rename") }, { menu = false; ask = "name" })
                     DropdownMenuItem({ Text("Copy route") }, { menu = false; ask = "copy" })
                     t.startedAt.keys.maxOrNull()?.let { d -> DropdownMenuItem({ Text("Travel report") }, { menu = false; vm.open(Screen.ReportView(t.id, d)) }) }
-                    DropdownMenuItem({ Text("Delete") }, { menu = false; ask = "delete" })
+                    DropdownMenuItem({ Text("Delete") }, { menu = false; vm.deleteTrip(t.id) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                 }
             }
         }
     }
+    }
     if (ask == "copy") CopySheet(vm, t) { ask = "" }
     if (ask == "name") InputDialog("Rename route", t.name, "Route name", "Save", { ask = "" }) { n -> vm.editTrip(t.id, false) { it.copy(name = n) } }
-    if (ask == "delete") AskDialog(tr("Delete {0}?", t.name), "Its stops and times are removed. The logbook is kept.", "Delete", { ask = "" }) {
-        if (NavSession.state.value?.tripId == t.id) NavSession.stop()
-        vm.store.removeTrip(t.id)
-    }
 }
