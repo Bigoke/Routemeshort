@@ -305,7 +305,7 @@ class WalkThroughTest {
         rule.onNodeWithText("Drive the rest tomorrow").performClick(); until { NavSession.state.value == null && vm.message != null }; shot("moved", 2500)
         val moved = vm.store.trip(fr.id)!!; println("MOVED ${vm.message} ${moved.days()}"); assertEquals(listOf(LocalDate.now().toEpochDay() + 1), moved.days()); rule.runOnUiThread { vm.message = null; vm.store.removeTrip(fr.id) }
         // Pause from the route screen to do another trip, then swipe a route away and undo it
-        rule.runOnUiThread { NavSession.stop(); vm.message = null; vm.copyTrip(done, "Saturday round", LocalDate.now().toEpochDay()) }
+        rule.runOnUiThread { NavSession.stop(); vm.message = null; vm.copyTrip(done, "Saturday round", LocalDate.now().toEpochDay(), done.stops.map { it.id }.toSet(), "car", "anna") }
         val sr = vm.store.trips.value.last(); rule.runOnUiThread { vm.optimise(sr.id, sr.date) }; until(120_000) { sr.date in (vm.store.trip(sr.id)?.optimised ?: emptySet()) }
         rule.runOnUiThread { vm.message = null; NavSession.start(ins.targetContext, sr.id, sr.date); NavSession.stop(); vm.tab(Screen.Home); vm.open(Screen.TripView(sr.id)) }; until { seen("Another trip") }; shot("trip-quick", 2000)
         rule.onNodeWithText("Another trip").performClick(); until { seen("is paused") }; shot("another-trip", 1500)
