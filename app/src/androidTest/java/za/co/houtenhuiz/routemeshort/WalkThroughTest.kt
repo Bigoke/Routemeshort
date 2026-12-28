@@ -278,7 +278,7 @@ class WalkThroughTest {
         rule.onNodeWithText("Use this route").performClick(); until { vm.store.trips.value.any { it.scenic == "garden-route" } }
         val gr = vm.store.trips.value.last { it.scenic == "garden-route" }; val gd = gr.days()
         println("SCENIC ${gd.size} days, ${gr.stops.size} stops, nights ${gd.map { d -> gr.stopsOn(d).last().name }}: ${vm.message}")
-        assertEquals(4, gd.size); assertEquals(10, gr.stops.size); assertTrue(gr.chain); assertEquals(gr.stopsOn(gd[0]).last().name, gr.startOn(gd[1])!!.name)
+        assertEquals(3, gd.size); assertEquals(10, gr.stops.size); assertTrue(gr.chain); assertEquals(gr.stopsOn(gd[0]).last().name, gr.startOn(gd[1])!!.name)
         until { seen("Mossel Bay") }; shot("scenic-trip", 2500)
         val order2 = gr.stopsOn(gd[1]).map { it.name }
         rule.runOnUiThread { vm.message = null; vm.optimise(gr.id, gd[1]) }; until(120_000) { gd[1] in (vm.store.trip(gr.id)?.optimised ?: emptySet()) || vm.message != null }

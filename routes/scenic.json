@@ -3,7 +3,7 @@
   "updated": "28/12/2026",
   "routes": [
     {
-      "id": "garden-route", "name": "Garden Route", "region": "Western Cape", "kind": "SCENIC", "days": 4,
+      "id": "garden-route", "name": "Garden Route", "region": "Western Cape", "kind": "SCENIC", "days": 3,
       "about": "Forest, lagoons and beaches along the N2 from Mossel Bay to the Tsitsikamma.",
       "about_af": "Woud, strandmere en strande langs die N2 van Mosselbaai tot by die Tsitsikamma.",
       "season": "Good all year. Whales are often seen in the bays from about July to November.",
