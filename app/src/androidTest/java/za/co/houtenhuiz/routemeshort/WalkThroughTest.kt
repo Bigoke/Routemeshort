@@ -270,6 +270,30 @@ class WalkThroughTest {
         rule.runOnUiThread { vm.store.removeTrip(vm.store.trips.value.last().id); vm.tab(Screen.Home) }; shot("home-tiles")
         rule.runOnUiThread { vm.open(Screen.NearbyView(Kind.TRANSIT)) }; until(90_000) { seen("·") || seen("Couldn't reach") }; shot("nearby-transport", 3000)
         rule.runOnUiThread { vm.back(); vm.open(Screen.NearbyView(Kind.FUN)) }; until(90_000) { seen("·") || seen("Couldn't reach") }; shot("nearby-fun", 3000); rule.runOnUiThread { vm.back() }
+        // Scenic routes: the library, a route over several days, and a wine day
+        rule.runOnUiThread { vm.store.editSettings { it.copy(lang = za.co.houtenhuiz.routemeshort.data.AppLang.ENGLISH) }; vm.tab(Screen.Explore) }; until { seen("Scenic routes") }; shot("explore-routes")
+        rule.runOnUiThread { vm.open(Screen.ScenicList) }; until { seen("Garden Route") }; shot("scenic-list", 2500)
+        rule.runOnUiThread { vm.open(Screen.ScenicView("garden-route")) }; until { seen("Use this route") }; shot("scenic-garden", 2000)
+        rule.onNodeWithText("Knysna Heads").performScrollTo().performClick(); shot("scenic-days")
+        rule.onNodeWithText("Use this route").performClick(); until { vm.store.trips.value.any { it.scenic == "garden-route" } }
+        val gr = vm.store.trips.value.last { it.scenic == "garden-route" }; val gd = gr.days()
+        println("SCENIC ${gd.size} days, ${gr.stops.size} stops, nights ${gd.map { d -> gr.stopsOn(d).last().name }}: ${vm.message}")
+        assertEquals(4, gd.size); assertEquals(10, gr.stops.size); assertTrue(gr.chain); assertEquals(gr.stopsOn(gd[0]).last().name, gr.startOn(gd[1])!!.name)
+        until { seen("Mossel Bay") }; shot("scenic-trip", 2500)
+        val order2 = gr.stopsOn(gd[1]).map { it.name }
+        rule.runOnUiThread { vm.message = null; vm.optimise(gr.id, gd[1]) }; until(120_000) { gd[1] in (vm.store.trip(gr.id)?.optimised ?: emptySet()) || vm.message != null }
+        val after = vm.store.trip(gr.id)!!.stopsOn(gd[1]).filter { it.active }.map { it.name }; println("SCENIC day 2 $order2 -> $after ${vm.message}")
+        assertEquals(order2, after); shot("scenic-day2", 2500)
+        rule.runOnUiThread { vm.message = null; vm.store.removeTrip(gr.id); vm.tab(Screen.Explore); vm.open(Screen.WineDay) }; until { seen("Town or area") }
+        rule.onNodeWithText("Town or area").performTextReplacement("Stellenbosch"); rule.onNodeWithContentDescription("Find wine farms").performClick()
+        until(120_000) { seen("Plan my wine day") || seen("No wine farms") || seen("Couldn't") }; shot("wine-day", 3000)
+        if (seen("Plan my wine day")) {
+            rule.onNode(androidx.compose.ui.test.hasText("Plan my wine day", substring = true) and androidx.compose.ui.test.hasClickAction()).performClick()
+            until { vm.store.trips.value.any { it.name.startsWith("Wine day") } }; shot("wine-trip", 2500)
+            val w = vm.store.trips.value.last { it.name.startsWith("Wine day") }; println("WINE ${w.name}: ${w.stops.map { it.name }}"); assertEquals(4, w.stops.size)
+            rule.runOnUiThread { vm.message = null; vm.store.removeTrip(w.id) }
+        }
+        rule.runOnUiThread { vm.tab(Screen.Home) }
         // Pause a route halfway and carry on tomorrow
         Tasks.await(fused.setMockMode(true))
         rule.runOnUiThread { vm.store.editSettings { it.copy(lang = za.co.houtenhuiz.routemeshort.data.AppLang.ENGLISH, askedBattery = true) }; vm.copyTrip(done, "Friday round", LocalDate.now().toEpochDay(), done.stops.map { it.id }.toSet(), "car", "anna") }
