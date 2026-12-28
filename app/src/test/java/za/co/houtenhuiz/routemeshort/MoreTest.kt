@@ -219,3 +219,36 @@ class MoreTest {
         assertTrue("Patterns with [: in $bad", bad.isEmpty())
     }
 }
+
+class ScenicTest {
+    private fun s(name: String, lat: Double, lng: Double, night: Boolean = false) = za.co.houtenhuiz.routemeshort.core.ScenicStop(name, za.co.houtenhuiz.routemeshort.core.LatLng(lat, lng), night = night)
+    private val coast = listOf(
+        s("A", -34.0, 22.0, true), s("B", -34.0, 22.2), s("C", -34.0, 22.4, true), s("D", -34.0, 22.6, true),
+        s("E", -34.0, 22.8), s("F", -34.0, 23.0, true), s("G", -34.0, 23.2), s("H", -34.0, 23.4, true),
+    )
+
+    @org.junit.Test fun oneDayHasNoNights() {
+        org.junit.Assert.assertEquals(emptyList<Int>(), za.co.houtenhuiz.routemeshort.core.ScenicPlanner.nights(coast, 1))
+        org.junit.Assert.assertEquals(List(8) { 0 }, za.co.houtenhuiz.routemeshort.core.ScenicPlanner.split(coast, 1))
+    }
+
+    @org.junit.Test fun nightsAreSpreadOverPlacesToSleep() {
+        val p = za.co.houtenhuiz.routemeshort.core.ScenicPlanner
+        // Two days: halfway is between D and E, and D is a place to sleep
+        org.junit.Assert.assertEquals(listOf(3), p.nights(coast, 2))
+        org.junit.Assert.assertEquals(listOf(0, 0, 0, 0, 1, 1, 1, 1), p.split(coast, 2))
+        // Three days: thirds fall near C and F, both places to sleep
+        org.junit.Assert.assertEquals(listOf(2, 5), p.nights(coast, 3))
+        // Never the first or last stop, always in order, never twice
+        for (d in 2..8) { val n = p.nights(coast, d); org.junit.Assert.assertEquals(n.sorted().distinct(), n); org.junit.Assert.assertTrue(n.all { it in 1..6 }) }
+    }
+
+    @org.junit.Test fun tooFewPlacesToSleepUsesAnyStop() {
+        val p = za.co.houtenhuiz.routemeshort.core.ScenicPlanner
+        val n = p.nights(coast, 6)
+        org.junit.Assert.assertEquals(5, n.size)
+        org.junit.Assert.assertEquals(5, p.split(coast, 6).last())
+        // More days than there are stops between the ends: one night at each of them
+        org.junit.Assert.assertEquals(6, p.split(coast, 20).last())
+    }
+}

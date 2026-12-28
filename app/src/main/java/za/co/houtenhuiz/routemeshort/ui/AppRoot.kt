@@ -80,6 +80,9 @@ fun AppRoot(vm: AppViewModel) {
                             when (s) {
                                 Screen.Home -> Home(vm)
                                 Screen.Explore -> ExploreScreen(vm)
+                                Screen.ScenicList -> ScenicListScreen(vm)
+                                is Screen.ScenicView -> ScenicViewScreen(vm, s.id)
+                                Screen.WineDay -> WineDayScreen(vm)
                                 is Screen.TripView -> TripScreen(vm, s.id)
                                 is Screen.Add -> AddScreen(vm, s)
                                 is Screen.StopView -> StopScreen(vm, s)
@@ -150,7 +153,7 @@ private fun shape(vm: AppViewModel, t: Trip): Pair<List<LatLng>, List<LatLng>> {
     val line by produceState(emptyList<LatLng>(), t.id, vm.routeVersion, t.optimised) {
         value = withContext(Dispatchers.IO) { vm.store.route(t.id, day)?.takeIf { day in t.optimised && it.ids == vm.routeIds(t, day) }?.legs?.flatMap { it.points }?.let { p -> val k = (p.size / 160).coerceAtLeast(1); p.filterIndexed { i, _ -> i % k == 0 || i == p.size - 1 } } ?: emptyList() }
     }
-    return line to t.stopsOn(day).filter { it.active }.map { it.pos }.let { if (line.isEmpty() && t.start != null) listOf(t.start.pos) + it else it }
+    return line to t.stopsOn(day).filter { it.active }.map { it.pos }.let { t.startOn(day).let { s -> if (line.isEmpty() && s != null) listOf(s.pos) + it else it } }
 }
 
 @Composable
@@ -245,7 +248,7 @@ private fun FirstRoute() {
 fun icon(k: Kind): ImageVector = when (k) {
     Kind.FUEL -> Icons.Rounded.LocalGasStation; Kind.FOOD -> Icons.Rounded.Restaurant; Kind.SHOPS -> Icons.Rounded.ShoppingCart
     Kind.FUN -> Icons.Rounded.Attractions; Kind.TRANSIT -> Icons.Rounded.Train
-    Kind.SLEEP -> Icons.Rounded.Hotel; Kind.CASH -> Icons.Rounded.LocalAtm; Kind.HELP -> Icons.Rounded.LocalHospital
+    Kind.SLEEP -> Icons.Rounded.Hotel; Kind.CASH -> Icons.Rounded.LocalAtm; Kind.HELP -> Icons.Rounded.LocalHospital; Kind.WINE -> Icons.Rounded.WineBar
 }
 
 @Composable

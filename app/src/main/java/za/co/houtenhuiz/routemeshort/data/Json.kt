@@ -65,7 +65,7 @@ object Json {
         })
         put("optimised", JSONArray(t.optimised.toList()))
         t.repeat?.let { r -> put("repeat", JSONObject().put("e", r.every.name).put("d", JSONArray(r.days.toList())).put("n", r.nth)) }; putOpt("series", t.series)
-        putOpt("vehicle", t.vehicle); putOpt("driver", t.driver); if (t.ends.isNotEmpty()) put("ends", JSONObject().also { o -> t.ends.forEach { (k, v) -> o.put("$k", stop(v)) } })
+        putOpt("vehicle", t.vehicle); putOpt("driver", t.driver); if (t.chain) put("chain", true); putOpt("scenic", t.scenic); if (t.ends.isNotEmpty()) put("ends", JSONObject().also { o -> t.ends.forEach { (k, v) -> o.put("$k", stop(v)) } })
         put("started", JSONObject().also { o -> t.startedAt.forEach { (k, v) -> o.put(k.toString(), v) } })
     }
 
@@ -80,7 +80,7 @@ object Json {
         optimised = o.optJSONArray("optimised")?.let { a -> (0 until a.length()).map { a.getLong(it) }.toSet() } ?: emptySet(),
         startedAt = o.optJSONObject("started")?.let { l -> l.keys().asSequence().associate { it.toLong() to l.getLong(it) } } ?: emptyMap(),
         repeat = o.optJSONObject("repeat")?.let { r -> Repeat(r.enum("e", Every.WEEK), r.getJSONArray("d").let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }, r.optInt("n", 1)) },
-        series = o.textOrNull("series"), vehicle = o.textOrNull("vehicle"), driver = o.textOrNull("driver"),
+        series = o.textOrNull("series"), vehicle = o.textOrNull("vehicle"), driver = o.textOrNull("driver"), chain = o.optBoolean("chain"), scenic = o.textOrNull("scenic"),
         ends = o.optJSONObject("ends")?.let { l -> l.keys().asSequence().associate { it.toLong() to stop(l.getJSONObject(it)) } } ?: emptyMap(),
     )
 

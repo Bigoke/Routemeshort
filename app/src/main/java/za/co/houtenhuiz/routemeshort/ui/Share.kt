@@ -290,7 +290,7 @@ object Share {
         next()
         page!!.canvas.drawText(cut(t.name, head, w - 2 * m), m, y, head); y += 18
         page!!.canvas.drawText("${date(day)}   ${stops(plan.rows.size)}   ${Fmt.km(plan.totalMeters)}   ${Fmt.duration(plan.totalDrive)} ${tr(if (t.mode == TravelMode.WALK) "walking" else "driving")}   ${tr("finish")} ${Fmt.clock(plan.finish)}", m, y, body); y += 26
-        page!!.canvas.drawText(Fmt.clock(plan.start), m, y, time); page!!.canvas.drawText(cut(tr("Start") + ": " + (t.start?.name ?: tr("My location")), body, wide), m + 60, y, body); y += 14
+        page!!.canvas.drawText(Fmt.clock(plan.start), m, y, time); page!!.canvas.drawText(cut(tr("Start") + ": " + (t.startOn(day)?.name ?: tr("My location")), body, wide), m + 60, y, body); y += 14
         plan.rows.forEachIndexed { i, r ->
             val s = r.stop
             val extra = listOfNotNull(

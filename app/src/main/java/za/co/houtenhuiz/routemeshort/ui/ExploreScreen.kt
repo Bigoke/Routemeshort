@@ -18,7 +18,7 @@ import za.co.houtenhuiz.routemeshort.data.Kind
 
 private val about = mapOf(
     Kind.FUEL to "Filling stations", Kind.FOOD to "Restaurants and coffee", Kind.SLEEP to "Hotels and guest houses", Kind.FUN to "Attractions and museums",
-    Kind.TRANSIT to "Stations, airports and buses", Kind.SHOPS to "Shops and malls", Kind.CASH to "ATMs and banks", Kind.HELP to "Hospitals, pharmacies and police",
+    Kind.TRANSIT to "Stations, airports and buses", Kind.SHOPS to "Shops and malls", Kind.CASH to "ATMs and banks", Kind.WINE to "Tastings and cellars", Kind.HELP to "Hospitals, pharmacies and police",
 )
 
 /** Everything around you and for travelling: nearby places, tickets and saved places. */
@@ -29,6 +29,11 @@ fun ExploreScreen(vm: AppViewModel) {
     Page("Explore", null) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             Raw(vm.town?.let { tr("Around you in {0}", it) } ?: tr("Around you"), Modifier.padding(horizontal = 22.dp), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+            Label("Tourist routes")
+            Group {
+                Line(Icons.Rounded.Landscape, "Scenic routes", "Garden Route, Route 62, Panorama Route and more", onClick = { vm.open(Screen.ScenicList) })
+                Line(Icons.Rounded.WineBar, "Plan a wine day", "Pick wine farms in any area", onClick = { vm.open(Screen.WineDay) })
+            }
             Label("Find nearby")
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(Kind.FUEL, Kind.FOOD, Kind.SLEEP, Kind.FUN, Kind.TRANSIT, Kind.SHOPS, Kind.CASH, Kind.HELP).chunked(2).forEach { row ->

@@ -48,7 +48,7 @@ object Timeline {
         val started = trip.startedAt[day]
         val start = started?.let { actual(it) } ?: (trip.departMin * 60.0)
         var t = start
-        var prevId = START; var prev = trip.start?.pos
+        var prevId = START; var prev = trip.startOn(day)?.pos
         var meters = 0.0; var drive = 0.0; var est = false; var nextOpen = true
         val rows = stops.map { s ->
             val l = leg(prevId, prev, s.id, s.pos)

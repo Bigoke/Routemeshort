@@ -17,6 +17,9 @@ android {
     namespace = "za.co.houtenhuiz.routemeshort"
     compileSdk = 35
 
+    // The ready-made scenic routes ship inside the app; the same file on GitHub keeps them up to date
+    sourceSets["main"].assets.srcDir("../routes")
+
     defaultConfig {
         applicationId = "za.co.houtenhuiz.routemeshort"
         minSdk = 26

@@ -99,7 +99,7 @@ object NavSession {
         }
         store.editTrip(tripId) { it.copy(vehicle = set.car(it)?.id, driver = set.driver(it)?.id) }
         val done = t.stopsOn(day).lastOrNull { it.departedAt != null }
-        fromName = done?.name ?: t.start?.name ?: "Start"
+        fromName = done?.name ?: t.startOn(day)?.name ?: "Start"
         if (next(tripId, day)) ContextCompat.startForegroundService(app, Intent(app, NavService::class.java))
     }
 

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "updated": "28/12/2026",
   "routes": [
     {
@@ -53,7 +53,7 @@
         {"name": "Graskop", "lat": -24.9330, "lng": 30.8400, "visit": 60, "night": true, "note": "Pancakes and the gorge lift.", "note_af": "Pannekoek en die kloofhyser."},
         {"name": "God's Window", "lat": -24.8760, "lng": 30.8900, "visit": 30, "note": "View over the Lowveld when there is no mist. Entry fee.", "note_af": "Uitsig oor die Laeveld as daar nie mis is nie. Toegangsfooi."},
         {"name": "Bourke's Luck Potholes", "lat": -24.6740, "lng": 30.8110, "visit": 60, "note": "Rock pools carved by the river. Entry fee.", "note_af": "Rotspoele wat die rivier uitgekalwer het. Toegangsfooi."},
-        {"name": "Three Rondavels viewpoint", "lat": -24.5780, "lng": 30.8320, "visit": 30, "note": "The classic view over the canyon and dam.", "note_af": "Die bekende uitsig oor die kloof en die dam."}
+        {"name": "Three Rondavels viewpoint", "lat": -24.5737, "lng": 30.7989, "visit": 30, "note": "The classic view over the canyon and dam.", "note_af": "Die bekende uitsig oor die kloof en die dam."}
       ]
     },
     {
@@ -110,7 +110,7 @@
       "stops": [
         {"name": "Howick Falls", "lat": -29.4880, "lng": 30.2370, "visit": 30, "night": true, "note": "A 95 m waterfall right in town.", "note_af": "'n Waterval van 95 m reg in die dorp."},
         {"name": "Midmar Dam", "lat": -29.5000, "lng": 30.2000, "visit": 45, "note": "Dam and nature reserve. Entry fee.", "note_af": "Dam en natuurreservaat. Toegangsfooi."},
-        {"name": "Nelson Mandela Capture Site", "lat": -29.4700, "lng": 30.1240, "visit": 60, "note": "Steel sculpture and museum where Mandela was arrested in 1962.", "note_af": "Staalbeeldhouwerk en museum waar Mandela in 1962 gearresteer is."},
+        {"name": "Nelson Mandela Capture Site", "lat": -29.4685, "lng": 30.1702, "visit": 60, "note": "Steel sculpture and museum where Mandela was arrested in 1962.", "note_af": "Staalbeeldhouwerk en museum waar Mandela in 1962 gearresteer is."},
         {"name": "Lidgetton", "lat": -29.4400, "lng": 30.0880, "visit": 30, "note": "Small village with crafts and tea gardens.", "note_af": "Klein dorpie met handwerk en teetuine."},
         {"name": "Nottingham Road", "lat": -29.3600, "lng": 29.9970, "visit": 90, "night": true, "note": "Pubs, a brewery and country hotels.", "note_af": "Kroeë, 'n brouery en plattelandse hotelle."},
         {"name": "Rosetta", "lat": -29.3000, "lng": 29.9700, "visit": 30, "note": "Quiet village at the edge of the Berg.", "note_af": "Stil dorpie aan die rand van die Berg."},

@@ -73,7 +73,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
     val left = stops.filter { it.leftOut || it.skipped }
     val ready = day in trip.optimised
     val ids = vm.routeIds(trip, day)
-    val line by produceState(emptyList<LatLng>(), vm.routeVersion, ids, trip.start?.pos, trip.endPos()) {
+    val line by produceState(emptyList<LatLng>(), vm.routeVersion, ids, trip.startOn(day)?.pos, trip.endPos()) {
         value = withContext(Dispatchers.IO) { vm.store.route(id, day)?.takeIf { it.ids == ids && ready }?.legs?.flatMap { it.points } ?: emptyList() }
     }
     val dark = LocalDark.current
@@ -152,6 +152,13 @@ fun TripScreen(vm: AppViewModel, id: String) {
                                 settings.car(trip)?.let { v -> DropdownMenuItem({ Text("Vehicle check") }, { menu = false; vm.open(Screen.Checks(v.id)) }) }
                                 if (underway && trip.stopsOn(day).any { !it.closed && it.arrivedAt == null }) DropdownMenuItem({ Text("Pause or stop") }, { menu = false; pause = true })
                                 DropdownMenuItem({ Text("Copy route") }, { menu = false; copy = true })
+                                DropdownMenuItem({ Text("Export as scenic route") }, { menu = false
+                                    val text = za.co.houtenhuiz.routemeshort.data.ScenicJson.export(trip, wine = trip.stops.size > 1 && trip.name.contains(Regex("(?i)wine|wyn")))
+                                    val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("RoutMeShort scenic route", text))
+                                    runCatching { context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_SUBJECT, trip.name).putExtra(android.content.Intent.EXTRA_TEXT, text), null)) }
+                                    vm.message = "Copied. Paste it into the routes list in routes/scenic.json on GitHub, then fill in the about and season lines."
+                                })
                                 if (underway) DropdownMenuItem({ Text("Travel report") }, { menu = false; vm.open(Screen.ReportView(id, day)) })
                                 if (back) DropdownMenuItem({ Text("Navigate to the end point") }, { menu = false; go() })
                                 if (underway) DropdownMenuItem({ Text("Clear progress") }, { menu = false; reset = true })
@@ -220,7 +227,7 @@ private fun Stops(vm: AppViewModel, trip: Trip, day: Long, plan: DayTimeline, le
                 Box(Modifier.width(34.dp).spine(c.primary, up = false, down = plan.rows.isNotEmpty()), Alignment.Center) { Icon(Icons.Rounded.TripOrigin, null, Modifier.size(22.dp).background(c.surfaceContainer, CircleShape), tint = c.primary) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Raw(trip.start?.name ?: tr("Start from my location"), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Raw(trip.startOn(day)?.name ?: tr("Start from my location"), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Raw(tr("Leave {0}", dateLong(day).replaceFirstChar { it.lowercase() }), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 }
                 Raw(Fmt.clock(plan.start), style = TimeStyle)

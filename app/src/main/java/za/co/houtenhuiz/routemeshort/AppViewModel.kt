@@ -29,6 +29,9 @@ enum class Purpose { STOP, START, END, HOME }
 sealed interface Screen {
     data object Home : Screen
     data object Explore : Screen
+    data object ScenicList : Screen
+    data class ScenicView(val id: String) : Screen
+    data object WineDay : Screen
     data class TripView(val id: String) : Screen
     data class Add(val tripId: String?, val target: Purpose, val query: String = "") : Screen
     data class StopView(val tripId: String, val stopId: String) : Screen
@@ -96,6 +99,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.editTrip(t.id) { x -> x.copy(stops = x.stops + s.copy(date = if (day == x.date) null else day), optimised = x.optimised - day) }
         tab(Screen.Home); open(Screen.TripView(t.id))
         message = tr("Booked stop added: {0}.", listOfNotNull(h.name, bookedText(s)).joinToString(", "))
+    }
+
+    // ---- scenic routes
+
+    /** A ready-made route as one of the user's routes: the stops in their order, a day each from [date], each night where the day ends. */
+    fun useScenic(r: Scenic, date: Long, days: Int, keep: Set<Int>, fromHere: Boolean): Trip {
+        val kept = r.stops.filterIndexed { i, _ -> i in keep }.ifEmpty { r.stops }
+        val day = ScenicPlanner.split(kept, days)
+        val last = day.last()
+        val base = newTrip(r.name, TravelMode.DRIVE, date)
+        val stops = kept.mapIndexed { i, k ->
+            val d = day[i]; val pos = day.take(i).count { it == d } + 1
+            val night = d < last && day.getOrNull(i + 1) != d
+            val note = listOf(if (Lang.af && k.noteAf.isNotBlank()) k.noteAf else k.note, if (night) tr("Sleep over here.") else "").filter { it.isNotBlank() }.joinToString(" ")
+            Stop(name = k.name, address = r.region, pos = k.pos, visitMin = if (k.pass) 0 else k.visit, date = if (d == 0) null else date + d, lock = Lock.POSITION, lockPos = pos, note = note)
+        }
+        val first = kept.first()
+        val t = base.copy(
+            start = if (fromHere) null else Place(name = first.name, address = r.region, pos = first.pos), endMode = EndMode.LAST_STOP, end = null,
+            departMin = if (r.wine) 10 * 60 else 8 * 60, stops = stops, chain = true, scenic = r.id,
+        )
+        store.putTrip(t)
+        tab(Screen.Home); open(Screen.TripView(t.id))
+        message = if (days > 1) tr("{0} is planned over {1} days. Each day starts where the night before was.", r.name, days) else tr("{0} is ready. Tap Optimise to get the times.", r.name)
+        return t
+    }
+
+    /** A day of tastings at the chosen wine farms, starting from [from], in the best order. */
+    fun wineDay(area: String, from: LatLng?, farms: List<Spot>, date: Long) {
+        val base = newTrip(tr("Wine day, {0}", area), TravelMode.DRIVE, date)
+        val stops = farms.map { f -> Stop(name = f.name, address = f.address, pos = f.pos, visitMin = 60, phone = f.phone, note = listOf(f.hours, f.web).filter { it.isNotBlank() }.joinToString("\n")) }
+        val t = base.copy(start = from?.let { Place(name = area, pos = it) } ?: base.start, departMin = 10 * 60, stops = stops)
+        store.putTrip(t)
+        tab(Screen.Home); open(Screen.TripView(t.id))
+        message = "Enjoy the day. Tasting and driving don't mix: choose someone to drive, or book a shuttle or taxi."
     }
 
     // ---- pausing a day
@@ -167,7 +205,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             busy = 0f; busyText = "Dividing the stops"
             try {
                 val t = store.trip(id) ?: return@launch; val open = t.stopsOn(day).filter { !it.closed && it.arrivedAt == null }
-                val from = t.start?.pos ?: Locator.now(getApplication()) ?: here
+                val from = t.startOn(day)?.pos ?: Locator.now(getApplication()) ?: here
                 if (from == null) { message = "Choose a start point, or allow location so the app can use where you are."; busy = null; return@launch }
                 val end = t.endPos(); val walking = t.mode == TravelMode.WALK
                 val table = withContext(Dispatchers.IO) { routing.table(listOf(from) + open.map { it.pos } + listOfNotNull(end), walking) { p -> viewModelScope.launch { if (busy != null) busy = p * 0.5f } } }
@@ -403,7 +441,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (open.isEmpty()) { message = "There are no open stops on this day."; return }
         val underway = t.startedAt[day] != null && LocalDate.now().toEpochDay() == day
         val atStop = done.lastOrNull { it.arrivedAt != null && it.departedAt == null }
-        if (t.start == null) {
+        if (t.startOn(day) == null) {
             val p = Locator.now(getApplication())
             if (p == null) { message = "Choose a start point, or allow location so the app can use where you are."; return }
             val h = geocoding.named(p)
@@ -413,8 +451,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val nowSec = (System.currentTimeMillis() - NavSession.dayStart(day)) / 1000.0
         val from = when {
             atStop != null -> atStop.pos
-            underway -> Locator.now(getApplication()) ?: done.lastOrNull { it.departedAt != null }?.pos ?: t.start!!.pos
-            else -> t.start!!.pos
+            underway -> Locator.now(getApplication()) ?: done.lastOrNull { it.departedAt != null }?.pos ?: t.startOn(day)!!.pos
+            else -> t.startOn(day)!!.pos
         }
         val startSec = when {
             atStop != null -> maxOf(nowSec, (atStop.arrivedAt!! - NavSession.dayStart(day)) / 1000.0 + atStop.visitMin * 60)
@@ -472,7 +510,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadRoute(id: String, day: Long) {
         val t = store.trip(id) ?: return
-        val start = t.start ?: return
+        val start = t.startOn(day) ?: return
         val ids = routeIds(t, day); if (ids.size < 2) return
         val pos = t.stops.associate { it.id to it.pos }
         val pts = ids.map { if (it == START) start.pos else if (it == END) t.endPos()!! else pos.getValue(it) }

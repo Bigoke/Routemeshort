@@ -98,10 +98,21 @@ data class Trip(
     val driver: String? = null,
     /** The drive to the end point, per day, recorded like a stop. */
     val ends: Map<Long, Stop> = emptyMap(),
+    /** A touring route: each day after the first starts where the day before ended, at the night's stop. */
+    val chain: Boolean = false,
+    /** The ready-made route this was made from, if any. */
+    val scenic: String? = null,
 ) {
     fun dayOf(s: Stop) = s.date ?: date
     fun days(): List<Long> = stops.map { dayOf(it) }.distinct().sorted().ifEmpty { listOf(date) }
     fun stopsOn(day: Long) = stops.filter { dayOf(it) == day }
+    /** Where a day starts: the start point, or on a touring route the last stop of the day before. */
+    fun startOn(day: Long): Place? {
+        if (!chain) return start
+        val before = days().filter { it < day }.maxOrNull() ?: return start
+        val s = stopsOn(before).lastOrNull { it.active } ?: return start
+        return Place(id = "night-$before", name = s.name, address = s.address, pos = s.pos)
+    }
     fun endPos(): LatLng? = when (endMode) {
         EndMode.LAST_STOP -> null
         EndMode.RETURN -> start?.pos

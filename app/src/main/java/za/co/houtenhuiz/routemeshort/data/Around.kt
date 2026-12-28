@@ -50,6 +50,7 @@ enum class Kind(val label: String, val filters: List<String>, val tags: List<Str
         listOf("tourism:attraction", "tourism:museum", "tourism:gallery", "tourism:zoo", "tourism:theme_park", "tourism:viewpoint", "amenity:cinema", "amenity:theatre", "historic:castle", "historic:monument")),
     TRANSIT("Transport", listOf("[railway~\"^(station|halt)$\"]", "[aeroway=aerodrome][iata]", "[amenity~\"^(bus_station|ferry_terminal|taxi)$\"]", "[highway=bus_stop][name]", "[railway=tram_stop]"),
         listOf("railway:station", "railway:halt", "aeroway:aerodrome", "amenity:bus_station", "amenity:ferry_terminal", "highway:bus_stop", "railway:tram_stop")),
+    WINE("Wine farms", listOf("[craft=winery]", "[tourism=wine_cellar]", "[amenity=winery]"), listOf("craft:winery", "tourism:wine_cellar")),
     HELP("Help", "[amenity~\"^(hospital|clinic|doctors|pharmacy|police)$\"]", listOf("amenity:hospital", "amenity:clinic", "amenity:doctors", "amenity:pharmacy", "amenity:police")),;
 
     constructor(label: String, filter: String, tags: List<String>) : this(label, listOf(filter), tags)
@@ -110,7 +111,7 @@ object Nearby {
             val c = e.optJSONObject("center") ?: e
             if (!c.has("lat")) return@mapNotNull null
             fun s(vararg k: String) = k.firstNotNullOfOrNull { t.optString(it).takeIf { v -> v.isNotBlank() } }.orEmpty()
-            val type = s("aeroway", "railway", "amenity", "shop", "tourism", "historic", "leisure", "highway").replace("aerodrome", "airport").replace("bus stop", "Bus stop").replace("halt", "station").replace('_', ' ').replaceFirstChar { it.uppercase() }
+            val type = s("aeroway", "railway", "amenity", "shop", "tourism", "historic", "leisure", "highway", "craft").replace("aerodrome", "airport").replace("bus stop", "Bus stop").replace("halt", "station").replace('_', ' ').replaceFirstChar { it.uppercase() }
             val p = LatLng(c.getDouble("lat"), c.getDouble("lon"))
             Spot(s("name", "brand", "operator").ifBlank { type }, type, listOf(listOf(s("addr:housenumber"), s("addr:street")).filter { it.isNotBlank() }.joinToString(" "), s("addr:suburb"), s("addr:city")).filter { it.isNotBlank() }.joinToString(", "),
                 s("phone", "contact:phone", "contact:mobile").substringBefore(';'), s("opening_hours"), s("website", "contact:website"), p, Geo.distance(at, p))

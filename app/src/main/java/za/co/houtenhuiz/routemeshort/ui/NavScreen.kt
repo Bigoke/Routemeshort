@@ -61,6 +61,8 @@ fun NavScreen(vm: AppViewModel, st: NavState, onLeave: () -> Unit) {
     val trips by vm.store.trips.collectAsStateWithLifecycle()
     val settings by vm.store.settings.collectAsStateWithLifecycle()
     val stop = trips.firstOrNull { it.id == st.tripId }?.target(st.stopId, st.day)
+    val coming = trips.firstOrNull { it.id == st.tripId }?.takeIf { it.scenic != null }?.let { stop?.takeIf { s -> s.note.isNotBlank() && st.pos != null && Geo.distance(st.pos, s.pos) < 5000 } }
+        ?.let { s -> tr("Coming up: {0}", s.name) + "\n" + s.note }
     var panel by remember(st.stopId) { mutableStateOf(false) }
     val view = LocalView.current
     val dark = LocalDark.current
@@ -80,7 +82,7 @@ fun NavScreen(vm: AppViewModel, st: NavState, onLeave: () -> Unit) {
                     st.arrived -> Arrived(vm, st, stop, onLeave)
                     st.tell && st.arriveAt != null -> TellNext(vm, st, stop)
                     panel -> Panel(vm, st, stop, { panel = false }, onLeave)
-                    else -> Drive(st, settings.showStreet, if (st.still && st.late != null && settings.tell != Tell.OFF && PlaceParser.whatsappNumber(stop.phone) != null) ({ Share.tell(view.context, stop, st.arriveAt!!, true, settings.tell) }) else null) { panel = true }
+                    else -> Drive(st, settings.showStreet, coming, if (st.still && st.late != null && settings.tell != Tell.OFF && PlaceParser.whatsappNumber(stop.phone) != null) ({ Share.tell(view.context, stop, st.arriveAt!!, true, settings.tell) }) else null) { panel = true }
                 }
             }
         }
@@ -88,7 +90,7 @@ fun NavScreen(vm: AppViewModel, st: NavState, onLeave: () -> Unit) {
 }
 
 @Composable
-private fun Drive(st: NavState, street: Boolean, onLate: (() -> Unit)?, onOpen: () -> Unit) {
+private fun Drive(st: NavState, street: Boolean, coming: String?, onLate: (() -> Unit)?, onOpen: () -> Unit) {
     val p = st.progress
     val source = remember { MutableInteractionSource() }
     BoxWithConstraints(
@@ -115,6 +117,7 @@ private fun Drive(st: NavState, street: Boolean, onLate: (() -> Unit)?, onOpen: 
         st.limit?.let { SpeedSign(it, st.over, Modifier.align(Alignment.BottomStart)) }
         Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = if (st.limit != null && !wide) 62.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (onLate != null && st.arriveAt != null) FilledTonalButton(onLate, Modifier.padding(bottom = 8.dp)) { Text("Tell the client") }
+            if (coming != null && st.late == null && st.weather == null) Raw(coming, Modifier.padding(bottom = 6.dp), color = Color(0xFFBFE6D6), fontSize = 18.sp, lineHeight = 24.sp, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
             (st.late ?: st.weather)?.let { Raw(it, color = Amber, fontSize = 18.sp, lineHeight = 24.sp, textAlign = TextAlign.Center, maxLines = 2) }
             Raw(st.arriveAt?.let { tr("Arrive {0}", clock(it)) } ?: if (st.home) tr("The way back") else tr("Stop {0} of {1}", st.number, st.count), color = Soft, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 36.sp)
         }
