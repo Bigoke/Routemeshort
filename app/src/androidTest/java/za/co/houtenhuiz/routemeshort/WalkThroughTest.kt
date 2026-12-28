@@ -307,13 +307,20 @@ class WalkThroughTest {
         // Pause from the route screen to do another trip, then swipe a route away and undo it
         rule.runOnUiThread { NavSession.stop(); vm.message = null; vm.copyTrip(done, "Saturday round", LocalDate.now().toEpochDay(), done.stops.map { it.id }.toSet(), "car", "anna") }
         val sr = vm.store.trips.value.last(); rule.runOnUiThread { vm.optimise(sr.id, sr.date) }; until(120_000) { sr.date in (vm.store.trip(sr.id)?.optimised ?: emptySet()) }
-        rule.runOnUiThread { vm.message = null; NavSession.start(ins.targetContext, sr.id, sr.date); NavSession.stop(); vm.tab(Screen.Home); vm.open(Screen.TripView(sr.id)) }; until { seen("Another trip") }; shot("trip-quick", 2000)
-        rule.onNodeWithText("Another trip").performClick(); until { seen("is paused") }; shot("another-trip", 1500)
+        rule.runOnUiThread { vm.message = null; NavSession.start(ins.targetContext, sr.id, sr.date); NavSession.stop(); vm.tab(Screen.Home); vm.open(Screen.TripView(sr.id)) }; until { seen("New trip") }; shot("trip-quick", 2000)
+        rule.onNodeWithText("New trip").performClick(); until { seen("is paused") }; shot("another-trip", 1500)
         assertTrue(sr.date in vm.store.trip(sr.id)!!.paused); println("PAUSED ${vm.undo?.text} home=${vm.screen}")
-        rule.runOnUiThread { vm.startNew = false; vm.undo = null; vm.tab(Screen.Home) }; until { seen("Saturday round") }; shot("home-paused", 1500)
-        rule.onNodeWithText("Saturday round", substring = true).performTouchInput { swipeLeft(startX = right - 10f, endX = left + 10f, durationMillis = 400) }
-        until { vm.store.trip(sr.id) == null && seen("deleted") }; shot("deleted", 800)
+        androidx.test.espresso.Espresso.pressBack(); rule.runOnUiThread { vm.undo = null }
+        // Delete from the route's own menu, then undo
+        rule.runOnUiThread { vm.open(Screen.TripView(sr.id)) }; until { seen("New trip") }
+        rule.onNodeWithContentDescription("More").performClick(); rule.onNodeWithText("Delete route").performClick(); until { seen("Its stops and times") }
+        rule.onNode(hasText("Delete") and hasClickAction() and !hasText("Delete route")).performClick(); until { vm.store.trip(sr.id) == null && seen("deleted") }; shot("deleted", 800)
         rule.onNodeWithText("Undo").performClick(); until { vm.store.trip(sr.id) != null }; println("UNDO back ${vm.store.trip(sr.id)?.name}")
+        // A route in the list goes with a swipe
+        rule.runOnUiThread { vm.undo = null; vm.tab(Screen.Home); vm.copyTrip(done, "Sunday round", LocalDate.now().toEpochDay() + 5, done.stops.map { it.id }.toSet(), "car", "anna"); vm.tab(Screen.Home) }
+        val su = vm.store.trips.value.last(); until { seen("Sunday round") }; shot("home-paused", 1500)
+        rule.onNodeWithText("Sunday round").performTouchInput { swipeLeft(startX = right - 10f, endX = left + 10f, durationMillis = 400) }
+        until { vm.store.trip(su.id) == null && seen("deleted") }; shot("swiped", 800); println("UNDO swiped ${vm.undo?.text}"); rule.runOnUiThread { vm.undo = null }
         rule.runOnUiThread { vm.deleteTrip(sr.id); vm.undo = null }
         rule.runOnUiThread { NavSession.stop(); vm.tab(Screen.Home); vm.store.editSettings { it.copy(welcomed = false) } }; until { seen("Afrikaans") }; rule.onNodeWithText("Afrikaans").performClick(); until { seen("Beplan net vir nou") }; shot("af-welcome", 2500)
         rule.onNodeWithText("Beplan net vir nou").performClick(); until { seen("Voeg stoppe by") }; shot("af-just-plan"); assertTrue(vm.store.settings.value.welcomed)

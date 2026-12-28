@@ -181,7 +181,7 @@ fun TripScreen(vm: AppViewModel, id: String) {
                     // One tap to put the route on hold, do another trip in between, or finish it
                     Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Quick("Pause", Icons.Rounded.Pause, Modifier.weight(1f)) { vm.pauseTrip(id, day) }
-                        Quick("Another trip", Icons.Rounded.AddRoad, Modifier.weight(1f)) { vm.pauseTrip(id, day, another = true) }
+                        Quick("New trip", Icons.Rounded.AddRoad, Modifier.weight(1f)) { vm.pauseTrip(id, day, another = true) }
                         Quick("End trip", Icons.Rounded.StopCircle, Modifier.weight(1f), c.error) { end = true }
                     }
                 }
