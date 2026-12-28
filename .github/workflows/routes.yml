@@ -1,0 +1,17 @@
+name: Check scenic routes
+on:
+  push:
+    paths: ["routes/**", "tools/check_routes.py"]
+  pull_request:
+    paths: ["routes/**"]
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the file
+        run: python3 tools/check_routes.py
+      - name: Look up every stop online
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/uitest'
+        run: python3 tools/check_routes.py --online

@@ -1,0 +1,161 @@
+{
+  "version": 1,
+  "updated": "28/12/2026",
+  "routes": [
+    {
+      "id": "garden-route", "name": "Garden Route", "region": "Western Cape", "kind": "SCENIC", "days": 4,
+      "about": "Forest, lagoons and beaches along the N2 from Mossel Bay to the Tsitsikamma.",
+      "about_af": "Woud, strandmere en strande langs die N2 van Mosselbaai tot by die Tsitsikamma.",
+      "season": "Good all year. Whales are often seen in the bays from about July to November.",
+      "season_af": "Goed die hele jaar. Walvisse word dikwels van ongeveer Julie tot November in die baaie gesien.",
+      "stops": [
+        {"name": "Mossel Bay", "lat": -34.1830, "lng": 22.1460, "visit": 90, "night": true, "note": "Harbour town with a lighthouse and walks on the point.", "note_af": "Hawedorp met 'n vuurtoring en staproetes op die punt."},
+        {"name": "George", "lat": -33.9630, "lng": 22.4610, "visit": 45, "night": true, "note": "The largest town on the route, below the Outeniqua mountains.", "note_af": "Die grootste dorp op die roete, onder die Outeniekwaberge."},
+        {"name": "Map of Africa viewpoint", "lat": -33.9745, "lng": 22.5560, "visit": 20, "note": "A river bend shaped like Africa, seen from above Wilderness.", "note_af": "'n Rivierdraai in die vorm van Afrika, gesien van bo Wildernis."},
+        {"name": "Wilderness", "lat": -33.9950, "lng": 22.5780, "visit": 60, "night": true, "note": "Long beach and quiet lagoons.", "note_af": "Lang strand en stil strandmere."},
+        {"name": "Sedgefield", "lat": -34.0220, "lng": 22.7990, "visit": 45, "night": true, "note": "Small lagoon town with a Saturday market.", "note_af": "Klein strandmeerdorp met 'n Saterdagmark."},
+        {"name": "Knysna", "lat": -34.0360, "lng": 23.0480, "visit": 120, "night": true, "note": "Lagoon town known for oysters and its waterfront.", "note_af": "Strandmeerdorp bekend vir oesters en sy waterfront."},
+        {"name": "Knysna Heads", "lat": -34.0820, "lng": 23.0620, "visit": 30, "note": "Two cliffs where the lagoon meets the sea.", "note_af": "Twee kranse waar die strandmeer die see ontmoet."},
+        {"name": "Plettenberg Bay", "lat": -34.0530, "lng": 23.3720, "visit": 120, "night": true, "note": "Wide beaches and the Robberg peninsula walk.", "note_af": "Breë strande en die staproete op die Robberg-skiereiland."},
+        {"name": "Nature's Valley", "lat": -33.9780, "lng": 23.5560, "visit": 45, "night": true, "note": "Reached down the Groot River pass through the forest.", "note_af": "Jy ry met die Grootrivierpas deur die woud af hierheen."},
+        {"name": "Bloukrans Bridge", "lat": -33.9670, "lng": 23.6460, "visit": 30, "note": "A high arch bridge over the gorge.", "note_af": "'n Hoë boogbrug oor die kloof."},
+        {"name": "Storms River Mouth", "lat": -34.0210, "lng": 23.8970, "visit": 120, "night": true, "note": "Suspension bridge and coastal trails in the Tsitsikamma. Park entry fee.", "note_af": "Hangbrug en kusroetes in die Tsitsikamma. Toegangsfooi by die park."}
+      ]
+    },
+    {
+      "id": "route-62", "name": "Route 62", "region": "Western Cape", "kind": "SCENIC", "days": 3,
+      "about": "The inland road through the Klein Karoo, with passes, small towns and farm stalls.",
+      "about_af": "Die binnelandse pad deur die Klein-Karoo, met passe, klein dorpies en padstalletjies.",
+      "season": "Spring and autumn are mild. Summer days are very hot.",
+      "season_af": "Lente en herfs is matig. Somerdae is baie warm.",
+      "stops": [
+        {"name": "Robertson", "lat": -33.8020, "lng": 19.8870, "visit": 60, "night": true, "note": "Wine valley town on the Breede River.", "note_af": "Wynvallei-dorp aan die Breederivier."},
+        {"name": "Ashton", "lat": -33.8320, "lng": 20.0580, "visit": 20, "note": "Gateway to the Cogmanskloof pass.", "note_af": "Poort na die Cogmanskloofpas."},
+        {"name": "Cogmanskloof", "lat": -33.8110, "lng": 20.0930, "visit": 0, "pass": true, "note": "Short pass with a tunnel through the rock.", "note_af": "Kort pas met 'n tonnel deur die rots."},
+        {"name": "Montagu", "lat": -33.7870, "lng": 20.1200, "visit": 120, "night": true, "note": "Hot springs and old streets.", "note_af": "Warmwaterbronne en ou strate."},
+        {"name": "Barrydale", "lat": -33.9040, "lng": 20.7150, "visit": 60, "night": true, "note": "Arty village with places to eat.", "note_af": "Kunstige dorpie met plekke om te eet."},
+        {"name": "Ladismith", "lat": -33.4950, "lng": 21.2680, "visit": 30, "night": true, "note": "Below the split peak of the Towerkop.", "note_af": "Onder die gesplete punt van die Towerkop."},
+        {"name": "Calitzdorp", "lat": -33.5350, "lng": 21.6860, "visit": 60, "night": true, "note": "Known for its port-style wines.", "note_af": "Bekend vir sy portwyne."},
+        {"name": "Oudtshoorn", "lat": -33.5920, "lng": 22.2010, "visit": 120, "night": true, "note": "Ostrich farms and old sandstone houses.", "note_af": "Volstruisplase en ou sandsteenhuise."},
+        {"name": "Cango Caves", "lat": -33.3930, "lng": 22.2140, "visit": 90, "note": "Limestone caves with guided tours. Book ahead in holidays.", "note_af": "Kalksteengrotte met begeleide toere. Bespreek vooraf in vakansies."}
+      ]
+    },
+    {
+      "id": "panorama-route", "name": "Panorama Route", "region": "Mpumalanga", "kind": "SCENIC", "days": 2,
+      "about": "Waterfalls, gold rush villages and the edge of the Blyde River Canyon.",
+      "about_af": "Watervalle, goudstormdorpies en die rand van die Blyderivierspoort.",
+      "season": "Winter mornings are clearest. Summer brings mist and afternoon storms.",
+      "season_af": "Wintermôres is die helderste. In die somer is daar mis en middagstorms.",
+      "stops": [
+        {"name": "Sabie", "lat": -25.0980, "lng": 30.7800, "visit": 60, "night": true, "note": "Forestry town with waterfalls close by.", "note_af": "Bosboudorp met watervalle naby."},
+        {"name": "Mac Mac Falls", "lat": -25.0120, "lng": 30.8240, "visit": 30, "note": "A twin waterfall into a deep gorge.", "note_af": "'n Tweelingwaterval in 'n diep kloof."},
+        {"name": "Pilgrim's Rest", "lat": -24.9060, "lng": 30.7560, "visit": 90, "night": true, "note": "A preserved gold mining village.", "note_af": "'n Bewaarde goudmyndorpie."},
+        {"name": "Graskop", "lat": -24.9330, "lng": 30.8400, "visit": 60, "night": true, "note": "Pancakes and the gorge lift.", "note_af": "Pannekoek en die kloofhyser."},
+        {"name": "God's Window", "lat": -24.8760, "lng": 30.8900, "visit": 30, "note": "View over the Lowveld when there is no mist. Entry fee.", "note_af": "Uitsig oor die Laeveld as daar nie mis is nie. Toegangsfooi."},
+        {"name": "Bourke's Luck Potholes", "lat": -24.6740, "lng": 30.8110, "visit": 60, "note": "Rock pools carved by the river. Entry fee.", "note_af": "Rotspoele wat die rivier uitgekalwer het. Toegangsfooi."},
+        {"name": "Three Rondavels viewpoint", "lat": -24.5780, "lng": 30.8320, "visit": 30, "note": "The classic view over the canyon and dam.", "note_af": "Die bekende uitsig oor die kloof en die dam."}
+      ]
+    },
+    {
+      "id": "cape-peninsula", "name": "Cape Peninsula", "region": "Western Cape", "kind": "SCENIC", "days": 1,
+      "about": "A loop round the peninsula: fishing villages, penguins, Cape Point and Chapman's Peak.",
+      "about_af": "'n Lus om die skiereiland: vissersdorpies, pikkewyne, Kaappunt en Chapmanspiek.",
+      "season": "Best on a calm day. Chapman's Peak Drive closes in bad weather and has a toll.",
+      "season_af": "Die beste op 'n windstil dag. Chapmanspiekrylaan sluit in slegte weer en het tol.",
+      "stops": [
+        {"name": "Muizenberg", "lat": -34.1080, "lng": 18.4690, "visit": 30, "note": "Colourful beach huts and surfers.", "note_af": "Kleurvolle strandhuisies en branderplankryers."},
+        {"name": "Kalk Bay", "lat": -34.1280, "lng": 18.4490, "visit": 60, "note": "Harbour, fish and chips and small shops.", "note_af": "Hawe, vis en tjips en klein winkeltjies."},
+        {"name": "Boulders Beach", "lat": -34.1970, "lng": 18.4510, "visit": 45, "note": "African penguin colony. Entry fee.", "note_af": "Kolonie Afrika-pikkewyne. Toegangsfooi."},
+        {"name": "Cape Point", "lat": -34.3570, "lng": 18.4970, "visit": 120, "note": "Lighthouse walk and cliffs in the national park. Entry fee.", "note_af": "Vuurtoringstap en kranse in die nasionale park. Toegangsfooi."},
+        {"name": "Chapman's Peak Drive", "lat": -34.0870, "lng": 18.3580, "visit": 15, "pass": true, "note": "A cliff road above the sea. Toll road.", "note_af": "'n Kranspad bo die see. Tolpad."},
+        {"name": "Hout Bay", "lat": -34.0470, "lng": 18.3550, "visit": 45, "note": "Harbour and market.", "note_af": "Hawe en mark."},
+        {"name": "Camps Bay", "lat": -33.9510, "lng": 18.3770, "visit": 60, "note": "Beach below the Twelve Apostles, good at sunset.", "note_af": "Strand onder die Twaalf Apostels, mooi met sononder."}
+      ]
+    },
+    {
+      "id": "stellenbosch-wine", "name": "Stellenbosch wine route", "region": "Western Cape", "kind": "WINE", "days": 1,
+      "about": "A day of tastings around the oak-lined university town.",
+      "about_af": "'n Dag van proeë om die eikebome-universiteitsdorp.",
+      "season": "All year. Harvest is from about February to April. Book tastings at weekends.",
+      "season_af": "Die hele jaar. Oestyd is van ongeveer Februarie tot April. Bespreek proeë oor naweke.",
+      "stops": [
+        {"name": "Stellenbosch", "lat": -33.9346, "lng": 18.8610, "visit": 60, "night": true, "note": "Start on Dorp Street among the old houses.", "note_af": "Begin in Dorpstraat tussen die ou huise."},
+        {"name": "Spier", "lat": -33.9730, "lng": 18.7830, "visit": 75, "wine": true, "note": "Historic farm with picnics and wine tasting.", "note_af": "Historiese plaas met pieknieks en wynproe."},
+        {"name": "Simonsig", "lat": -33.8710, "lng": 18.8250, "visit": 60, "wine": true, "note": "Known for its sparkling wine.", "note_af": "Bekend vir sy vonkelwyn."},
+        {"name": "Tokara", "lat": -33.9180, "lng": 18.9200, "visit": 75, "wine": true, "note": "Views from the top of the Helshoogte pass.", "note_af": "Uitsigte bo-op die Helshoogtepas."},
+        {"name": "Delaire Graff", "lat": -33.9200, "lng": 18.9240, "visit": 60, "wine": true, "note": "Terrace views over the valley.", "note_af": "Terrasuitsigte oor die vallei."}
+      ]
+    },
+    {
+      "id": "franschhoek-wine", "name": "Franschhoek wine valley", "region": "Western Cape", "kind": "WINE", "days": 1,
+      "about": "The French Huguenot valley: wine farms, food and a mountain pass.",
+      "about_af": "Die Franse Hugenote-vallei: wynplase, kos en 'n bergpas.",
+      "season": "All year. Book restaurants and tastings ahead in summer.",
+      "season_af": "Die hele jaar. Bespreek restaurante en proeë vooraf in die somer.",
+      "stops": [
+        {"name": "Babylonstoren", "lat": -33.8230, "lng": 18.9270, "visit": 90, "wine": true, "note": "A large farm garden with a restaurant. Entry fee.", "note_af": "'n Groot plaastuin met 'n restaurant. Toegangsfooi."},
+        {"name": "Boschendal", "lat": -33.8740, "lng": 18.9770, "visit": 75, "wine": true, "note": "Old Cape Dutch farm with picnics.", "note_af": "Ou Kaaps-Hollandse plaas met pieknieks."},
+        {"name": "La Motte", "lat": -33.8810, "lng": 19.0730, "visit": 60, "wine": true, "note": "Wine, art and a walking trail.", "note_af": "Wyn, kuns en 'n staproete."},
+        {"name": "Franschhoek", "lat": -33.9130, "lng": 19.1210, "visit": 90, "night": true, "note": "The village main road, full of places to eat.", "note_af": "Die dorp se hoofstraat, vol plekke om te eet."},
+        {"name": "Huguenot Monument", "lat": -33.9190, "lng": 19.1310, "visit": 30, "note": "Monument and museum at the end of the village.", "note_af": "Monument en museum aan die einde van die dorp."},
+        {"name": "Franschhoek Pass", "lat": -33.9290, "lng": 19.1640, "visit": 15, "pass": true, "note": "Look back over the valley from the pass.", "note_af": "Kyk terug oor die vallei van die pas af."}
+      ]
+    },
+    {
+      "id": "midlands-meander", "name": "Midlands Meander", "region": "KwaZulu-Natal", "kind": "SCENIC", "days": 2,
+      "about": "Rolling hills with crafts, cheese, coffee and the Howick falls.",
+      "about_af": "Golwende heuwels met handwerk, kaas, koffie en die Howick-waterval.",
+      "season": "Green in summer, crisp and clear in winter.",
+      "season_af": "Groen in die somer, koel en helder in die winter.",
+      "stops": [
+        {"name": "Howick Falls", "lat": -29.4880, "lng": 30.2370, "visit": 30, "night": true, "note": "A 95 m waterfall right in town.", "note_af": "'n Waterval van 95 m reg in die dorp."},
+        {"name": "Midmar Dam", "lat": -29.5000, "lng": 30.2000, "visit": 45, "note": "Dam and nature reserve. Entry fee.", "note_af": "Dam en natuurreservaat. Toegangsfooi."},
+        {"name": "Nelson Mandela Capture Site", "lat": -29.4700, "lng": 30.1240, "visit": 60, "note": "Steel sculpture and museum where Mandela was arrested in 1962.", "note_af": "Staalbeeldhouwerk en museum waar Mandela in 1962 gearresteer is."},
+        {"name": "Lidgetton", "lat": -29.4400, "lng": 30.0880, "visit": 30, "note": "Small village with crafts and tea gardens.", "note_af": "Klein dorpie met handwerk en teetuine."},
+        {"name": "Nottingham Road", "lat": -29.3600, "lng": 29.9970, "visit": 90, "night": true, "note": "Pubs, a brewery and country hotels.", "note_af": "Kroeë, 'n brouery en plattelandse hotelle."},
+        {"name": "Rosetta", "lat": -29.3000, "lng": 29.9700, "visit": 30, "note": "Quiet village at the edge of the Berg.", "note_af": "Stil dorpie aan die rand van die Berg."},
+        {"name": "Mooi River", "lat": -29.2100, "lng": 29.9900, "visit": 30, "night": true, "note": "Back to the N3.", "note_af": "Terug na die N3."}
+      ]
+    },
+    {
+      "id": "wild-coast", "name": "Wild Coast", "region": "Eastern Cape", "kind": "SCENIC", "days": 3,
+      "about": "Remote green hills down to the sea, with the Hole in the Wall rock arch.",
+      "about_af": "Afgeleë groen heuwels tot by die see, met die rotsboog Hole in the Wall.",
+      "season": "Good all year. Drive in daylight: roads have potholes and animals on the road.",
+      "season_af": "Goed die hele jaar. Ry in daglig: die paaie het slaggate en diere op die pad.",
+      "stops": [
+        {"name": "Mthatha", "lat": -31.5880, "lng": 28.7840, "visit": 30, "night": true, "note": "Fill up here: fuel is scarce towards the coast.", "note_af": "Maak hier vol: brandstof is skaars na die kus toe."},
+        {"name": "Coffee Bay", "lat": -31.9850, "lng": 29.1490, "visit": 120, "night": true, "note": "Backpacker village on a sheltered beach.", "note_af": "Rugsakdorpie op 'n beskutte strand."},
+        {"name": "Hole in the Wall", "lat": -32.0340, "lng": 29.1100, "visit": 60, "note": "A huge rock arch standing in the sea.", "note_af": "'n Groot rotsboog wat in die see staan."},
+        {"name": "Port St Johns", "lat": -31.6280, "lng": 29.5400, "visit": 120, "night": true, "note": "River mouth between high cliffs.", "note_af": "Riviermonding tussen hoë kranse."}
+      ]
+    },
+    {
+      "id": "cederberg", "name": "Cederberg", "region": "Western Cape", "kind": "SCENIC", "days": 2,
+      "about": "Red rock, rooibos farms and gravel passes in the Cederberg mountains.",
+      "about_af": "Rooi rotse, rooibosplase en grondpaaie oor passe in die Sederberge.",
+      "season": "Spring flowers around August and September. Summer is very hot. Gravel roads.",
+      "season_af": "Lenteblomme rondom Augustus en September. Die somer is baie warm. Grondpaaie.",
+      "stops": [
+        {"name": "Citrusdal", "lat": -32.5870, "lng": 19.0150, "visit": 45, "night": true, "note": "Citrus town in the Olifants River valley.", "note_af": "Sitrusdorp in die Olifantsriviervallei."},
+        {"name": "Algeria", "lat": -32.3700, "lng": 19.0600, "visit": 60, "night": true, "note": "Forest station and campsite reached by gravel. Permit for hikes.", "note_af": "Bosboustasie en kampterrein met 'n grondpad. Permit vir staproetes."},
+        {"name": "Clanwilliam", "lat": -32.1790, "lng": 18.8910, "visit": 60, "night": true, "note": "Rooibos tea capital, next to the dam.", "note_af": "Rooibos-hoofstad, langs die dam."},
+        {"name": "Pakhuis Pass", "lat": -32.1290, "lng": 19.0330, "visit": 15, "pass": true, "note": "Rock formations and a view on the way over.", "note_af": "Rotsformasies en 'n uitsig op pad oor."},
+        {"name": "Wupperthal", "lat": -32.2760, "lng": 19.2210, "visit": 90, "note": "Old mission village in a deep valley. Slow gravel road.", "note_af": "Ou sendingdorpie in 'n diep vallei. Stadige grondpad."}
+      ]
+    },
+    {
+      "id": "free-state-highlands", "name": "Eastern Free State highlands", "region": "Free State", "kind": "SCENIC", "days": 2,
+      "about": "Sandstone cliffs, cherry country and the Golden Gate mountains.",
+      "about_af": "Sandsteenkranse, kersieland en die Golden Gate-berge.",
+      "season": "Autumn colours in April and May. Snow is possible in winter.",
+      "season_af": "Herfskleure in April en Mei. Sneeu is moontlik in die winter.",
+      "stops": [
+        {"name": "Ficksburg", "lat": -28.8760, "lng": 27.8760, "visit": 45, "night": true, "note": "Cherry town on the Lesotho border.", "note_af": "Kersiedorp op die Lesotho-grens."},
+        {"name": "Fouriesburg", "lat": -28.6200, "lng": 28.2120, "visit": 30, "night": true, "note": "Sandstone village below the Maluti mountains.", "note_af": "Sandsteendorpie onder die Malutiberge."},
+        {"name": "Clarens", "lat": -28.5170, "lng": 28.4210, "visit": 120, "night": true, "note": "Galleries, breweries and places to eat round the square.", "note_af": "Galerye, brouerye en eetplekke om die plein."},
+        {"name": "Golden Gate Highlands", "lat": -28.5060, "lng": 28.6180, "visit": 120, "night": true, "note": "Golden sandstone cliffs and game drives in the national park.", "note_af": "Goue sandsteenkranse en wildritte in die nasionale park."}
+      ]
+    }
+  ]
+}
