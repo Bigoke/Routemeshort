@@ -283,6 +283,7 @@ private fun Hero(vm: AppViewModel, t: Trip) {
     val (line, dots) = shape(vm, t)
     val done = plan.rows.count { it.stop.closed }
     val next = plan.rows.firstOrNull { !it.stop.closed }
+    SwipeAway(vm, t, RoundedCornerShape(26.dp)) {
     Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(SignFill).clickable { vm.open(Screen.TripView(t.id)) }) {
         Column(Modifier.padding(22.dp)) {
             Row {
@@ -302,19 +303,26 @@ private fun Hero(vm: AppViewModel, t: Trip) {
             }
         }
     }
+    }
+}
+
+/** Swipe a route card to the left to delete it; Undo brings it back. */
+@Composable
+private fun SwipeAway(vm: AppViewModel, t: Trip, round: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.large, content: @Composable () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v -> if (v == SwipeToDismissBoxValue.EndToStart) { vm.deleteTrip(t.id); true } else false }, positionalThreshold = { it * 0.4f })
+    SwipeToDismissBox(swipe, enableDismissFromStartToEnd = false, backgroundContent = {
+        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp).clip(round).background(c.error).padding(horizontal = 24.dp), Alignment.CenterEnd) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("Delete", color = c.onError, style = MaterialTheme.typography.titleSmall); Spacer(Modifier.width(8.dp)); Icon(Icons.Rounded.Delete, null, tint = c.onError) }
+        }
+    }) { content() }
 }
 
 @Composable
 private fun TripRow(vm: AppViewModel, t: Trip) {
     var menu by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf("") }
     val c = MaterialTheme.colorScheme; val (line, dots) = shape(vm, t)
-    // Swipe a route away to delete it; Undo brings it back
-    val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v -> if (v == SwipeToDismissBoxValue.EndToStart) { vm.deleteTrip(t.id); true } else false }, positionalThreshold = { it * 0.4f })
-    SwipeToDismissBox(swipe, enableDismissFromStartToEnd = false, backgroundContent = {
-        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp).clip(MaterialTheme.shapes.large).background(c.error).padding(horizontal = 24.dp), Alignment.CenterEnd) {
-            Row(verticalAlignment = Alignment.CenterVertically) { Text("Delete", color = c.onError, style = MaterialTheme.typography.titleSmall); Spacer(Modifier.width(8.dp)); Icon(Icons.Rounded.Delete, null, tint = c.onError) }
-        }
-    }) {
+    SwipeAway(vm, t) {
     Surface({ vm.open(Screen.TripView(t.id)) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = MaterialTheme.shapes.large, color = c.surfaceContainer, border = Hairline()) {
         Row(Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(62.dp).background(c.primaryContainer, RoundedCornerShape(16.dp)), Alignment.Center) {
