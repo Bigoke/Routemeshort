@@ -310,7 +310,7 @@ class WalkThroughTest {
         rule.runOnUiThread { vm.message = null; NavSession.start(ins.targetContext, sr.id, sr.date); NavSession.stop(); vm.tab(Screen.Home); vm.open(Screen.TripView(sr.id)) }; until { seen("New trip") }; shot("trip-quick", 2000)
         rule.onNodeWithText("New trip").performClick(); until { seen("is paused") }; shot("another-trip", 1500)
         assertTrue(sr.date in vm.store.trip(sr.id)!!.paused); println("PAUSED ${vm.undo?.text} home=${vm.screen}")
-        androidx.test.espresso.Espresso.pressBack(); rule.runOnUiThread { vm.undo = null }
+        sh("input keyevent KEYCODE_BACK"); shot("closed", 1200); rule.runOnUiThread { vm.undo = null }
         // Delete from the route's own menu, then undo
         rule.runOnUiThread { vm.open(Screen.TripView(sr.id)) }; until { seen("New trip") }
         rule.onNodeWithContentDescription("More").performClick(); rule.onNodeWithText("Delete route").performClick(); until { seen("Its stops and times") }
